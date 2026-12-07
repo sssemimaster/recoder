@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>리코더 자동 연주</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 640px; margin: 0 auto; padding: 20px; background: #fffaf2; color: #33271c; }
+  select, button { font-size: 1rem; padding: 10px 14px; border-radius: 8px; border: 1px solid #b99b78; background: #fff; color: inherit; }
+  select { width: 100%; margin-bottom: 12px; }
+  .row { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+  #now { font-size: 3rem; text-align: center; margin: 16px 0; min-height: 1.3em; }
+  #notes { display: flex; flex-wrap: wrap; gap: 4px; }
+  #notes span { padding: 4px 8px; border-radius: 6px; background: #f1e6d6; }
+  #notes span.on { background: #c2562b; color: #fff; }
+</style>
+</head>
+<body>
+<h1>리코더 자동 연주</h1>
+<select id="song" aria-label="곡 선택"></select>
+<div class="row">
+  <button id="play">▶ 재생</button>
+  <button id="stop">■ 정지</button>
+  <select id="kind" aria-label="리코더 종류" style="width:auto;margin:0">
+    <option value="12">소프라노</option>
+    <option value="0">알토</option>
+  </select>
+</div>
+<div class="row">
+  <label for="tempo">빠르기</label>
+  <input id="tempo" type="range" min="40" max="200" value="90">
+  <output id="bpm">90</output>
+</div>
+<div id="now"></div>
+<p id="message"></p>
+<div id="notes"></div>
+<script src="player.js"></script>
+</body>
+</html>
