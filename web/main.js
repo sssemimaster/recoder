@@ -1,34 +1,457 @@
+import "@fontsource/jua";
+import "@fontsource/noto-music";
+import "./style.css";
+import { buildQueue, createPlayer, playOne } from "./engine.js";
+import { describe, fingering, recorderSvg } from "./fingering.js";
 import { convert } from "./musicxml.js";
-import { setSong } from "./player.js";
+import { REST_COLOR, spell, staffSvg } from "./notes.js";
 import { readScore } from "./score.js";
+import { BUILT_IN, cleanSong, removeSong, saveSong, savedSongs } from "./songs.js";
 
-const input = document.getElementById("file");
-const drop = document.getElementById("drop");
-const message = document.getElementById("message");
-const report = (text) => (message.textContent = text);
-let busy = false;
+const $ = (id) => document.getElementById(id);
+const all = (selector) => document.querySelectorAll(selector);
+const make = (tag, text, className) => {
+  const el = document.createElement(tag);
+  if (text !== undefined) el.textContent = text;
+  if (className) el.className = className;
+  return el;
+};
 
-async function open(file) {
-  if (!file || busy) return;
-  busy = input.disabled = true;
-  setSong(null);
+const PREFS = "recorder-class.prefs";
+const prefs = { system: "german", instrument: "soprano", countIn: true, metronome: false, sound: true };
+try {
+  Object.assign(prefs, JSON.parse(localStorage.getItem(PREFS) ?? "{}"));
+} catch {}
+const remember = () => {
   try {
-    const { documents, skipped } = await readScore(file, report);
-    setSong(convert(documents));
-    const note = skipped.length ? ` (악보가 없어 건너뛴 쪽: ${skipped.join(", ")})` : "";
-    report(`${file.name} 준비 완료${note}`);
-  } catch (error) {
-    console.error(error);
-    report(`열지 못했습니다: ${error.message}`);
-  } finally {
-    busy = input.disabled = false;
-    input.value = "";
+    const { system, instrument, countIn, metronome, sound } = prefs;
+    localStorage.setItem(PREFS, JSON.stringify({ system, instrument, countIn, metronome, sound }));
+  } catch {}
+};
+
+const state = {
+  song: null,
+  images: [], // 올린 악보의 쪽 그림(저장하지 않음)
+  current: 0,
+  queuePos: 0, // 일시정지한 위치
+  paused: false,
+  section: null, // { from, to }
+  choosing: null, // 구간을 고르는 중이면 [시작]
+  editing: false,
+  echo: false,
+  loop: false,
+  hideNames: false,
+};
+
+const player = createPlayer({
+  settings: () => ({
+    bpm: Number($("tempo").value),
+    countIn: prefs.countIn,
+    metronome: prefs.metronome,
+    sound: prefs.sound,
+    loop: state.loop,
+    octave: prefs.instrument === "soprano" ? 12 : 0, // 소프라노는 적힌 음보다 한 옥타브 높게 난다
+  }),
+  onCount: (n) => {
+    $("register").textContent = "준비";
+    $("name").textContent = n;
+    $("name").style.color = "var(--ink)";
+  },
+  onNote: (i, mine, position) => {
+    state.queuePos = position;
+    $("turn").hidden = !state.echo;
+    $("turn").textContent = mine ? "내가 불 차례" : "잘 들어 보세요";
+    $("turn").classList.toggle("mine", mine);
+    show(i);
+  },
+  onEnd: () => reset(),
+});
+
+/* ---------- 연주 화면 ---------- */
+
+function tipFor(note, code) {
+  if (note.midi === null) return "쉬면서 숨을 쉬어요";
+  if (!code) return "이 리코더로는 낼 수 없는 음이에요";
+  if (code[0] === "h") return "엄지구멍을 아주 조금만 열어요";
+  if (code.startsWith("xxxxxx")) return "구멍을 꼭 막고 살살 불어요";
+  return "";
+}
+
+function show(i) {
+  state.current = i;
+  const note = state.song.notes[i];
+  const { name, sign, register, color } = spell(note);
+  const code = fingering(note.midi, prefs.system, prefs.instrument);
+  const hidden = state.hideNames && note.midi !== null;
+  document.querySelector(".board").style.setProperty("--note", color);
+  $("fingering").innerHTML = recorderSvg(code, { color, missing: note.midi !== null && !code });
+  $("fingering").title = describe(code);
+  $("register").textContent = hidden ? "" : register;
+  $("name").textContent = hidden ? "?" : name + sign;
+  $("name").style.color = color;
+  $("staff").innerHTML = staffSvg(note);
+  $("tip").textContent = tipFor(note, code);
+
+  const next = state.song.notes[i + 1];
+  const nextCode = next ? fingering(next.midi, prefs.system, prefs.instrument) : null;
+  $("next-name").textContent = !next ? "끝" : state.hideNames && next.midi !== null ? "?" : spell(next).name + spell(next).sign;
+  $("next-fingering").innerHTML = next ? recorderSvg(nextCode, { color: spell(next).color, labels: false, missing: next.midi !== null && !nextCode }) : "";
+
+  const ribbon = $("ribbon");
+  ribbon.querySelector(".on")?.classList.remove("on");
+  const button = ribbon.children[i]?.firstChild;
+  if (button) {
+    button.classList.add("on");
+    ribbon.scrollTo({ left: button.offsetLeft - ribbon.offsetLeft - ribbon.clientWidth / 3, behavior: "smooth" });
   }
 }
 
-input.onchange = () => open(input.files[0]);
-drop.ondragover = (event) => event.preventDefault();
-drop.ondrop = (event) => {
-  event.preventDefault();
-  open(event.dataTransfer.files[0]);
+function drawRibbon() {
+  const { notes } = state.song;
+  $("ribbon").replaceChildren(
+    ...notes.map((note, i) => {
+      const { name, sign, color, register } = spell(note);
+      const item = make("li", undefined, notes[i - 1]?.bar !== note.bar ? "bar-start" : "");
+      const button = make("button", state.hideNames && note.midi !== null ? "?" : name + sign);
+      button.style.setProperty("--c", color);
+      button.style.setProperty("--beats", Math.min(note.beats, 4));
+      button.setAttribute("aria-label", `${register} ${name}${sign}, ${note.beats}박`);
+      const { section } = state;
+      if (section && i >= section.from && i <= section.to) button.classList.add("in-section");
+      if (state.choosing?.[0] === i) button.classList.add("picked");
+      button.onclick = () => pick(i);
+      item.append(button);
+      return item;
+    }),
+  );
+  const missing = notes.filter((n) => n.midi !== null && !fingering(n.midi, prefs.system, prefs.instrument)).length;
+  $("warning").hidden = !missing && !state.choosing;
+  $("warning").textContent = state.choosing
+    ? state.choosing.length ? "이제 구간의 끝 음을 누르세요." : "구간의 시작 음을 누르세요."
+    : `리코더로 낼 수 없는 음이 ${missing}개 있어요. 선생님 도구의 '음 고치기'에서 옥타브를 옮겨 보세요.`;
+}
+
+function pick(i) {
+  if (state.choosing) {
+    state.choosing.push(i);
+    if (state.choosing.length === 2) {
+      const [a, b] = state.choosing;
+      state.section = { from: Math.min(a, b), to: Math.max(a, b) };
+      state.choosing = null;
+      state.loop = true;
+    }
+    sync();
+    drawRibbon();
+    return;
+  }
+  reset(i);
+  const { midi } = state.song.notes[i];
+  if (midi !== null && prefs.sound) playOne(midi + (prefs.instrument === "soprano" ? 12 : 0));
+}
+
+// 재생을 멈추고 지정한 음(없으면 시작 위치)을 보여 준다
+function reset(i = state.section?.from ?? 0) {
+  player.stop();
+  state.paused = false;
+  state.queuePos = 0;
+  $("turn").hidden = true;
+  $("play").textContent = "▶ 재생";
+  if (state.song) show(i);
+}
+
+function toggle() {
+  if (player.playing) {
+    player.stop();
+    state.paused = true;
+    $("play").textContent = "▶ 계속";
+    show(state.current); // 예비박 중에 멈춰도 음 표시로 되돌린다
+    return;
+  }
+  const { notes, beatsPerBar } = state.song;
+  const queue = buildQueue(notes, { ...state.section, echo: state.echo });
+  // 멈춘 곳에서 이어서. 음을 직접 골랐다면 그 음부터
+  let position = state.paused ? state.queuePos : queue.findIndex((q) => q.i === state.current);
+  if (position < 0 || (!state.paused && state.current === notes.length - 1)) position = 0;
+  state.paused = false;
+  state.queuePos = position;
+  $("play").textContent = "⏸ 멈춤";
+  player.start(notes, queue, position, beatsPerBar);
+}
+
+function step(delta) {
+  const last = state.song.notes.length - 1;
+  pick(Math.min(last, Math.max(0, state.current + delta)));
+}
+
+function sync() {
+  for (const b of all("[data-system]")) b.setAttribute("aria-pressed", b.dataset.system === prefs.system);
+  for (const b of all("[data-toggle]")) {
+    const key = b.dataset.toggle;
+    b.setAttribute("aria-pressed", Boolean(key in prefs ? prefs[key] : state[key]));
+  }
+  $("section").setAttribute("aria-pressed", Boolean(state.section || state.choosing));
+  $("edit").setAttribute("aria-pressed", state.editing);
+  $("editor").hidden = !state.editing;
+  $("instrument").value = prefs.instrument;
+  $("bpm").textContent = $("tempo").value;
+}
+
+function openSong(song, images = []) {
+  player.stop();
+  Object.assign(state, { song: structuredClone(song), images, section: null, choosing: null, editing: false });
+  $("home").hidden = true;
+  $("stage").hidden = false;
+  $("title").textContent = song.title;
+  $("tempo").value = song.tempo;
+  $("score-open").hidden = !images.length;
+  sync();
+  drawRibbon();
+  reset(0);
+  scrollTo(0, 0);
+}
+
+function editSong(action) {
+  const { song } = state;
+  const note = song.notes[state.current];
+  reset(state.current);
+  if (action.startsWith("octave")) {
+    const delta = action === "octave-up" ? 12 : -12;
+    for (const n of song.notes) if (n.midi !== null) n.midi = Math.min(127, Math.max(0, n.midi + delta));
+  } else if (action === "delete") {
+    if (song.notes.length === 1) return;
+    song.notes.splice(state.current, 1);
+    state.current = Math.min(state.current, song.notes.length - 1);
+    state.section = null;
+  } else if (action === "rest") {
+    note.midi = null;
+    delete note.flat;
+  } else {
+    const delta = action === "up" ? 1 : -1;
+    note.midi = note.midi === null ? 71 : Math.min(127, Math.max(0, note.midi + delta));
+    if (delta < 0) note.flat = true;
+    else delete note.flat;
+  }
+  // 연습곡을 고치면 우리 반 악보에 사본으로 남긴다
+  if (BUILT_IN.some((s) => s.id === song.id)) {
+    song.id = `my-${Date.now()}`;
+    song.title = `${song.title} (고친 것)`;
+    $("title").textContent = song.title;
+  }
+  saveSong(song);
+  drawRibbon();
+  show(state.current);
+}
+
+/* ---------- 첫 화면 ---------- */
+
+function songItem(song, removable) {
+  const item = make("li");
+  const open = make("button", undefined, "open");
+  const first = song.notes.find((n) => n.midi !== null);
+  open.style.setProperty("--note", first ? spell(first).color : REST_COLOR);
+  open.append(make("strong", song.title), make("small", song.hint ?? `음 ${song.notes.length}개`));
+  open.onclick = () => openSong(song);
+  item.append(open);
+  if (removable) {
+    const remove = make("button", "지우기");
+    remove.onclick = () => {
+      if (!confirm(`'${song.title}' 악보를 지울까요?`)) return;
+      removeSong(song.id);
+      drawHome();
+    };
+    item.append(remove);
+  }
+  return item;
+}
+
+function drawHome() {
+  $("builtin").replaceChildren(...BUILT_IN.map((s) => songItem(s, false)));
+  $("saved").replaceChildren(...savedSongs().map((s) => songItem(s, true)));
+}
+
+function report(text, ratio) {
+  $("message").textContent = text;
+  if (ratio === undefined) return;
+  if (ratio === null) $("progress").removeAttribute("value");
+  else $("progress").value = ratio;
+}
+
+let busy = false;
+async function openFile(file) {
+  if (!file || busy) return;
+  busy = $("file").disabled = true;
+  $("progress").hidden = false;
+  $("progress").removeAttribute("value");
+  try {
+    let song;
+    let images = [];
+    let skipped = [];
+    if (file.name.toLowerCase().endsWith(".json")) {
+      song = cleanSong(JSON.parse(await file.text()));
+      if (!song) throw new Error("곡 파일의 형식이 달라요.");
+    } else {
+      const result = await readScore(file, report);
+      ({ images, skipped } = result);
+      const title = file.name.replace(/\.[^.]+$/, "");
+      song = cleanSong({ id: `my-${Date.now()}`, title, ...convert(result.documents) });
+    }
+    const kept = saveSong(song);
+    drawHome();
+    const note = skipped.length ? ` 악보가 없어 건너뛴 쪽: ${skipped.join(", ")}.` : "";
+    report(`'${song.title}'을(를) ${kept ? "우리 반 악보에 저장했어요" : "열었어요(이 브라우저에는 저장할 수 없어요)"}.${note}`);
+    openSong(song, images);
+  } catch (error) {
+    console.error(error);
+    report(`열지 못했어요. ${error.message}`);
+  } finally {
+    busy = $("file").disabled = false;
+    $("progress").hidden = true;
+    $("file").value = "";
+  }
+}
+
+/* ---------- 창: 운지표, 올린 악보, 학습지 ---------- */
+
+function openChart() {
+  reset(state.current);
+  const alto = prefs.instrument === "alto";
+  $("chart-title").textContent = `${alto ? "알토" : "소프라노"} ${prefs.system === "german" ? "저먼식" : "바로크식"} 운지표`;
+  const buttons = [];
+  for (let midi = alto ? 65 : 60; fingering(midi, prefs.system, prefs.instrument); midi++) {
+    const { name, sign, register, color } = spell({ midi });
+    const button = make("button");
+    button.style.setProperty("--c", color);
+    button.innerHTML = recorderSvg(fingering(midi, prefs.system, prefs.instrument), { color, labels: false });
+    button.append(`${register} ${name}${sign}`.trim());
+    button.onclick = () => playOne(midi + (alto ? 0 : 12));
+    buttons.push(button);
+  }
+  $("chart-grid").replaceChildren(...buttons);
+  $("chart").showModal();
+}
+
+let pageUrls = [];
+function openScore() {
+  pageUrls.forEach(URL.revokeObjectURL);
+  pageUrls = state.images.map((blob) => URL.createObjectURL(blob));
+  $("score-pages").replaceChildren(...pageUrls.map((src, i) => Object.assign(make("img"), { src, alt: `올린 악보 ${i + 1}쪽` })));
+  $("score").showModal();
+}
+
+function printSheet() {
+  const { song } = state;
+  const list = make("ol");
+  song.notes.forEach((note, i) => {
+    const { name, sign, register, color } = spell(note);
+    const item = make("li", undefined, song.notes[i - 1]?.bar !== note.bar ? "bar-start" : "");
+    const code = fingering(note.midi, prefs.system, prefs.instrument);
+    item.innerHTML = recorderSvg(code, { color, labels: false, missing: note.midi !== null && !code });
+    item.append(`${register} ${name}${sign}`.trim());
+    list.append(item);
+  });
+  $("sheet").replaceChildren(make("h1", `${song.title}  (${prefs.system === "german" ? "저먼식" : "바로크식"})`), make("p", "이름:"), list);
+  window.print();
+}
+
+function exportSong() {
+  const link = make("a");
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(state.song)], { type: "application/json" }));
+  link.download = `${state.song.title.replace(/[\\/:*?"<>|]/g, "_")}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+/* ---------- 연결 ---------- */
+
+$("play").onclick = toggle;
+$("stop").onclick = () => reset();
+$("prev").onclick = () => step(-1);
+$("next-note").onclick = () => step(1);
+$("back").onclick = () => {
+  reset();
+  $("stage").hidden = true;
+  $("home").hidden = false;
+  drawHome();
 };
+$("tempo").oninput = sync;
+for (const b of all("[data-speed]")) {
+  b.onclick = () => {
+    $("tempo").value = Math.round(state.song.tempo * Number(b.dataset.speed));
+    sync();
+  };
+}
+for (const b of all("[data-system]")) {
+  b.onclick = () => {
+    prefs.system = b.dataset.system;
+    remember();
+    sync();
+    drawRibbon();
+    show(state.current);
+  };
+}
+for (const b of all("[data-toggle]")) {
+  b.onclick = () => {
+    const key = b.dataset.toggle;
+    const target = key in prefs ? prefs : state;
+    target[key] = !target[key];
+    remember();
+    sync();
+    // 재생 순서나 화면이 바뀌는 설정은 멈추고 다시 그린다
+    if (key === "echo" || key === "hideNames") {
+      reset(state.current);
+      drawRibbon();
+      show(state.current);
+    }
+  };
+}
+$("section").onclick = () => {
+  reset(state.current);
+  if (state.section || state.choosing) {
+    state.section = state.choosing = null;
+    state.loop = false;
+  } else state.choosing = [];
+  sync();
+  drawRibbon();
+  show(state.current);
+};
+$("instrument").onchange = () => {
+  prefs.instrument = $("instrument").value;
+  remember();
+  drawRibbon();
+  show(state.current);
+};
+$("edit").onclick = () => {
+  reset(state.current);
+  state.editing = !state.editing;
+  sync();
+};
+for (const b of all("[data-edit]")) b.onclick = () => editSong(b.dataset.edit);
+$("chart-open").onclick = openChart;
+$("score-open").onclick = openScore;
+$("print").onclick = printSheet;
+$("export").onclick = exportSong;
+for (const b of all("[data-close]")) b.onclick = () => b.closest("dialog").close();
+$("fullscreen").onclick = () => {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen?.();
+};
+
+// 키보드와 발표용 리모컨: 스페이스 재생/멈춤, 화살표·PageUp/Down 한 음씩
+document.addEventListener("keydown", (event) => {
+  if ($("stage").hidden || document.querySelector("dialog[open]") || event.target.matches("input, select, summary")) return;
+  if (event.key === " ") toggle();
+  else if (event.key === "ArrowRight" || event.key === "PageDown") step(1);
+  else if (event.key === "ArrowLeft" || event.key === "PageUp") step(-1);
+  else return;
+  event.preventDefault();
+});
+
+$("file").onchange = () => openFile($("file").files[0]);
+$("drop").ondragover = (event) => event.preventDefault();
+$("drop").ondrop = (event) => {
+  event.preventDefault();
+  openFile(event.dataTransfer.files[0]);
+};
+
+$("mascot").innerHTML = recorderSvg(fingering(71), { color: spell({ midi: 71 }).color, labels: false });
+drawHome();
