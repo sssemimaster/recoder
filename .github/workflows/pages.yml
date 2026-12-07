@@ -1,4 +1,4 @@
-name: 악보 변환 및 배포
+name: 웹사이트 배포
 
 on:
   push:
@@ -20,20 +20,17 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
-    env:
-      AUDIVERIS_DEB: Audiveris-5.11.0-ubuntu24.04-x86_64.deb
-      AUDIVERIS_SHA256: f20113aaa33b3149ec8d6a09b2a7963360e65fafd92d69389987a85bbc3ec7a3
     steps:
       - uses: actions/checkout@v7
-      - name: 악보 인식 도구(Audiveris) 설치
-        run: |
-          curl -sSfL -o "$RUNNER_TEMP/$AUDIVERIS_DEB" "https://github.com/Audiveris/audiveris/releases/download/5.11.0/$AUDIVERIS_DEB"
-          echo "$AUDIVERIS_SHA256  $RUNNER_TEMP/$AUDIVERIS_DEB" | sha256sum -c
-          sudo apt-get update
-          sudo apt-get install -y libasound2t64 libx11-6 libxext6 libxi6 libxrender1 libxtst6 libfreetype6 fontconfig
-          dpkg -x "$RUNNER_TEMP/$AUDIVERIS_DEB" "$RUNNER_TEMP/audiveris"
-      - name: 악보 변환
-        run: AUDIVERIS="$RUNNER_TEMP/audiveris/opt/audiveris/bin/Audiveris" python3 scripts/build.py
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: 악보 인식 모델 담기
+        run: python3 scripts/fetch_models.py dist/models
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
