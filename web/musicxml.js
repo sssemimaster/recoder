@@ -89,6 +89,7 @@ function readMeasure(measure, state) {
       cursor += length;
     }
     const pitch = first(el, "pitch");
+    const flat = Boolean(pitch) && Number(text(pitch, "alter") || 0) < 0;
     const midi = pitch
       ? 12 * (Number(text(pitch, "octave")) + 1) + STEPS[text(pitch, "step")] + Math.round(Number(text(pitch, "alter") || 0))
       : null;
@@ -97,16 +98,17 @@ function readMeasure(measure, state) {
     const slur = (type) => all(el, "slur").some((s) => s.getAttribute("type") === type);
     const key = start.toFixed(4);
     const old = events.get(key);
-    if (!old || (midi ?? -1) > (old.midi ?? -1)) events.set(key, { start, midi, beats: length, tied, slurStart: slur("start"), slurStop: slur("stop") });
+    if (!old || (midi ?? -1) > (old.midi ?? -1)) events.set(key, { start, midi, flat, beats: length, tied, slurStart: slur("start"), slurStop: slur("stop") });
   }
   return [...events.values()].sort((a, b) => a.start - b.start);
 }
 
-// 문서 여러 개(PDF의 쪽들)를 이어 붙여 { tempo, notes }를 돌려준다
+// 문서 여러 개(PDF의 쪽들)를 이어 붙여 { tempo, beatsPerBar, notes }를 돌려준다
 export function convert(documents) {
   const measures = [];
   const parsed = [];
   let tempo = null;
+  let beatsPerBar = null;
   for (const doc of documents) {
     const part = first(doc, "part-list") ? all(doc, "part").find((p) => first(p, "measure")) : first(doc, "part");
     if (!part) continue;
@@ -115,18 +117,20 @@ export function convert(documents) {
       measures.push(measure);
       parsed.push(readMeasure(measure, state));
       tempo ??= findTempo(measure);
+      const time = first(measure, "time");
+      if (time) beatsPerBar ??= (Number(text(time, "beats")) * 4) / Number(text(time, "beat-type")) || null;
     }
   }
   const notes = [];
   let slurOpen = false; // 바로 앞 음에서 이음줄이 시작됐는지
-  for (const i of playOrder(measures)) {
+  for (const [bar, i] of playOrder(measures).entries()) {
     for (const ev of parsed[i]) {
       const prev = notes.at(-1);
       if (prev && ev.midi !== null && prev.midi === ev.midi && (ev.tied || (slurOpen && ev.slurStop))) prev.beats += ev.beats;
-      else notes.push({ midi: ev.midi, beats: ev.beats });
+      else notes.push({ midi: ev.midi, beats: ev.beats, bar, ...(ev.flat ? { flat: true } : {}) });
       slurOpen = ev.slurStart;
     }
   }
   if (!notes.some((n) => n.midi !== null)) throw new Error("음표를 찾지 못했습니다.");
-  return { tempo: Math.round(tempo ?? DEFAULT_TEMPO), notes };
+  return { tempo: Math.round(tempo ?? DEFAULT_TEMPO), beatsPerBar: beatsPerBar ?? 4, notes };
 }

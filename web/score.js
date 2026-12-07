@@ -45,20 +45,23 @@ let recognizer = null;
 
 export async function readScore(file, report) {
   const name = file.name.toLowerCase();
-  if (name.endsWith(".mxl")) return { documents: [readMxl(new Uint8Array(await file.arrayBuffer()))], skipped: [] };
-  if (name.endsWith(".musicxml") || name.endsWith(".xml")) return { documents: [parseXml(await file.text())], skipped: [] };
+  const asIs = (doc) => ({ documents: [doc], skipped: [], images: [] });
+  if (name.endsWith(".mxl")) return asIs(readMxl(new Uint8Array(await file.arrayBuffer())));
+  if (name.endsWith(".musicxml") || name.endsWith(".xml")) return asIs(parseXml(await file.text()));
 
-  report("인식 엔진을 준비하는 중…");
+  report("악보를 읽을 준비를 하고 있어요.");
   recognizer ??= await createRecognizer({ baseUrl: asset("models/") });
   const pages = name.endsWith(".pdf") ? pdfPages(file) : [{ image: file, number: 1, total: 1 }];
   const documents = [];
   const skipped = [];
+  const images = [];
   for await (const { image, number, total } of pages) {
+    images.push(image);
     const where = `${number}/${total}쪽`;
-    report(`${where} 인식 중… (처음에는 모델을 내려받아 몇 분 걸릴 수 있어요)`);
+    report(`${where} 읽는 중이에요. 처음에는 몇 분 걸릴 수 있어요.`);
     const result = await recognizer.recognizePage(image, {
       ocr: false,
-      onProgress: ({ stage, done, total: steps }) => report(`${where} 인식 중… ${stage} ${done}/${steps}`),
+      onProgress: ({ done, total: steps }) => report(`${where} 읽는 중이에요.`, steps ? done / steps : null),
     });
     if (result.ok) documents.push(parseXml(result.musicXml));
     else if (result.error === "not_music") skipped.push(number);
@@ -69,5 +72,5 @@ export async function readScore(file, report) {
     }
   }
   if (!documents.length) throw new Error("악보(오선)를 찾지 못했습니다.");
-  return { documents, skipped };
+  return { documents, skipped, images };
 }
