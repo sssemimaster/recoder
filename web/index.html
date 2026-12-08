@@ -42,11 +42,6 @@
     <button id="back">곡 목록</button>
     <h2 id="title"></h2>
     <div id="parts" class="segment" role="group" aria-label="성부" hidden></div>
-    <div class="segment" role="group" aria-label="리코더 운지 방식">
-      <button data-system="german">저먼식</button>
-      <button data-system="baroque">바로크식</button>
-    </div>
-    <button id="chart-open">운지표</button>
     <button id="fullscreen">전체 화면</button>
   </header>
 
@@ -78,36 +73,48 @@
       <button id="play">▶ 재생</button>
       <button id="next-note" aria-label="다음 음">▶</button>
       <button id="stop">처음으로</button>
+      <button id="focus-exit">화면 작게</button>
     </div>
-    <div class="tempo">
-      <div class="segment" role="group" aria-label="빠르기 고르기">
-        <button data-speed="0.6">천천히</button>
-        <button data-speed="0.8">조금 천천히</button>
-        <button data-speed="1">원래대로</button>
+    <div class="segment speeds" role="group" aria-label="빠르기 고르기">
+      <button data-speed="0.6">천천히</button>
+      <button data-speed="0.8">조금 천천히</button>
+      <button data-speed="1">원래대로</button>
+    </div>
+    <button id="settings-open" aria-expanded="false" aria-controls="settings">설정</button>
+
+    <div id="settings" hidden>
+      <div class="group" role="group" aria-label="소리">
+        <h3>소리</h3>
+        <button data-toggle="countIn">예비박</button>
+        <button data-toggle="metronome">박자 소리</button>
+        <button data-toggle="sound">리코더 소리</button>
+        <button data-toggle="withOthers" id="with-others" hidden>다른 성부도 듣기</button>
+        <label class="tempo">빠르기 <input id="tempo" type="range" min="30" max="200"> <output id="bpm"></output></label>
       </div>
-      <input id="tempo" type="range" min="30" max="200" aria-label="빠르기">
-      <output id="bpm"></output>
-    </div>
-    <div class="toggles">
-      <button data-toggle="countIn">예비박</button>
-      <button data-toggle="metronome">박자 소리</button>
-      <button data-toggle="sound">리코더 소리</button>
-      <button data-toggle="withOthers" id="with-others" hidden>다른 성부도 듣기</button>
-      <button data-toggle="echo">따라 부르기</button>
-      <button data-toggle="loop">반복</button>
-      <button id="section">구간 고르기</button>
-      <button data-toggle="hideNames">계이름 가리기</button>
-    </div>
-    <details id="more">
-      <summary>선생님 도구</summary>
-      <div class="tools">
-        <label>리코더 <select id="instrument"><option value="soprano">소프라노</option><option value="alto">알토</option></select></label>
+      <div class="group" role="group" aria-label="연습">
+        <h3>연습</h3>
+        <button data-toggle="echo">따라 부르기</button>
+        <button data-toggle="loop">반복</button>
+        <button id="section">구간 고르기</button>
+        <button data-toggle="hideNames">계이름 가리기</button>
+      </div>
+      <div class="group" role="group" aria-label="리코더">
+        <h3>리코더</h3>
+        <div class="segment" role="group" aria-label="리코더 운지 방식">
+          <button data-system="german">저먼식</button>
+          <button data-system="baroque">바로크식</button>
+        </div>
+        <select id="instrument" aria-label="리코더 종류"><option value="soprano">소프라노</option><option value="alto">알토</option></select>
+        <button id="chart-open">운지표</button>
+      </div>
+      <div class="group" role="group" aria-label="선생님 도구">
+        <h3>선생님 도구</h3>
         <button id="edit">음 고치기</button>
         <button id="score-open" hidden>올린 악보 보기</button>
         <button id="print">운지 학습지 인쇄</button>
         <button id="export">곡 파일로 내보내기</button>
       </div>
-      <div id="editor" class="tools" hidden>
+      <div id="editor" class="group" hidden>
         <span>고칠 음을 위에서 고른 뒤</span>
         <button data-edit="up">반음 올리기</button>
         <button data-edit="down">반음 내리기</button>
@@ -116,7 +123,7 @@
         <button data-edit="octave-up">곡 전체 한 옥타브 올리기</button>
         <button data-edit="octave-down">곡 전체 한 옥타브 내리기</button>
       </div>
-    </details>
+    </div>
   </section>
 </main>
 

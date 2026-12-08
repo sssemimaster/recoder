@@ -32,6 +32,7 @@ const remember = () => {
 const state = {
   song: null,
   images: [], // 올린 악보의 쪽 그림(저장하지 않음)
+  repaired: 0, // 올린 악보에서 고쳐 읽은 깨진 기호 수
   current: 0,
   queuePos: 0, // 일시정지한 위치
   paused: false,
@@ -173,10 +174,12 @@ function drawRibbon() {
     }),
   );
   const missing = notes.filter((n) => n.midi !== null && !fingering(n.midi, prefs.system, prefs.instrument)).length;
-  $("warning").hidden = !missing && !state.choosing;
-  $("warning").textContent = state.choosing
-    ? state.choosing.length ? "이제 구간의 끝 음을 누르세요." : "구간의 시작 음을 누르세요."
-    : `리코더로 낼 수 없는 음이 ${missing}개 있어요. 선생님 도구의 '음 고치기'에서 옥타브를 옮겨 보세요.`;
+  let warning = "";
+  if (state.choosing) warning = state.choosing.length ? "이제 구간의 끝 음을 누르세요." : "구간의 시작 음을 누르세요.";
+  else if (missing) warning = `리코더로 낼 수 없는 음이 ${missing}개 있어요. 선생님 도구의 '음 고치기'에서 옥타브를 옮겨 보세요.`;
+  else if (state.repaired) warning = `악보에 깨진 기호(□)가 ${state.repaired}개 있어 높은음자리표와 4분쉼표로 바꿔 읽었어요. 수업 전에 한 번 들어 보세요.`;
+  $("warning").hidden = !warning;
+  $("warning").textContent = warning;
 }
 
 function pick(i) {
@@ -206,6 +209,7 @@ function reset(i = state.section?.from ?? 0) {
   state.queuePos = 0;
   $("turn").hidden = true;
   $("play").textContent = "▶ 재생";
+  $("stage").classList.remove("playing");
   if (state.song) show(i);
 }
 
@@ -214,6 +218,7 @@ function toggle() {
     player.stop();
     state.paused = true;
     $("play").textContent = "▶ 계속";
+    $("stage").classList.remove("playing");
     show(state.current); // 예비박 중에 멈춰도 음 표시로 되돌린다
     return;
   }
@@ -226,6 +231,7 @@ function toggle() {
   state.paused = false;
   state.queuePos = position;
   $("play").textContent = "⏸ 멈춤";
+  $("stage").classList.add("playing");
   player.start(notes, queue, position, beatsPerBar, multi() ? otherParts() : []);
 }
 
@@ -245,6 +251,7 @@ function sync() {
   $("editor").hidden = !state.editing;
   $("instrument").value = prefs.instrument;
   $("bpm").textContent = $("tempo").value;
+  for (const b of all("[data-speed]")) b.setAttribute("aria-pressed", state.song && Math.round(state.song.tempo * Number(b.dataset.speed)) === Number($("tempo").value));
   for (const b of all("[data-view]")) b.setAttribute("aria-pressed", String(b.dataset.view) === String(state.view));
   $("with-others").hidden = !multi() || together();
 }
@@ -269,9 +276,9 @@ function drawParts() {
   );
 }
 
-function openSong(song, images = []) {
+function openSong(song, images = [], repaired = 0) {
   player.stop();
-  Object.assign(state, { song: structuredClone(song), images, section: null, choosing: null, editing: false, view: "all", current: 0 });
+  Object.assign(state, { song: structuredClone(song), images, repaired, section: null, choosing: null, editing: false, view: "all", current: 0 });
   $("home").hidden = true;
   $("stage").hidden = false;
   $("title").textContent = song.title;
@@ -365,12 +372,13 @@ async function openFile(file) {
     let song;
     let images = [];
     let skipped = [];
+    let repaired = 0;
     if (file.name.toLowerCase().endsWith(".json")) {
       song = cleanSong(JSON.parse(await file.text()));
       if (!song) throw new Error("곡 파일의 형식이 달라요.");
     } else {
       const result = await readScore(file, report);
-      ({ images, skipped } = result);
+      ({ images, skipped, repaired } = result);
       const title = file.name.replace(/\.[^.]+$/, "");
       song = cleanSong({ id: `my-${Date.now()}`, title, ...convert(result.documents) });
     }
@@ -378,7 +386,7 @@ async function openFile(file) {
     drawHome();
     const note = skipped.length ? ` 악보가 없어 건너뛴 쪽: ${skipped.join(", ")}.` : "";
     report(`'${song.title}'을(를) ${kept ? "우리 반 악보에 저장했어요" : "열었어요(이 브라우저에는 저장할 수 없어요)"}.${note}`);
-    openSong(song, images);
+    openSong(song, images, repaired);
   } catch (error) {
     console.error(error);
     report(`열지 못했어요. ${error.message}`);
@@ -455,6 +463,8 @@ $("prev").onclick = () => step(-1);
 $("next-note").onclick = () => step(1);
 $("back").onclick = () => {
   reset();
+  $("settings").hidden = true;
+  $("settings-open").setAttribute("aria-expanded", false);
   $("stage").hidden = true;
   $("home").hidden = false;
   drawHome();
@@ -517,10 +527,34 @@ $("score-open").onclick = openScore;
 $("print").onclick = printSheet;
 $("export").onclick = exportSong;
 for (const b of all("[data-close]")) b.onclick = () => b.closest("dialog").close();
-$("fullscreen").onclick = () => {
-  if (document.fullscreenElement) document.exitFullscreen();
-  else document.documentElement.requestFullscreen?.();
+$("settings-open").onclick = () => {
+  const open = $("settings").hidden;
+  $("settings").hidden = !open;
+  $("settings-open").setAttribute("aria-expanded", open);
 };
+
+// 전체 화면: 학생이 볼 것만 남긴다. 재생 단추는 연주 중에 가만히 두면 사라진다.
+let idleTimer;
+function wake() {
+  $("stage").classList.remove("idle");
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => $("stage").classList.add("idle"), 2500);
+}
+function setFocus(on) {
+  $("stage").classList.toggle("focus", on);
+  // 전체 화면을 지원하지 않는 기기에서도 설정은 숨긴다
+  if (on) document.documentElement.requestFullscreen?.()?.catch(() => {});
+  else if (document.fullscreenElement) document.exitFullscreen();
+  document.activeElement?.blur();
+  wake();
+  show(state.current);
+}
+$("fullscreen").onclick = () => setFocus(true);
+$("focus-exit").onclick = () => setFocus(false);
+document.addEventListener("fullscreenchange", () => {
+  if (!document.fullscreenElement && $("stage").classList.contains("focus")) setFocus(false);
+});
+for (const type of ["pointermove", "pointerdown"]) document.addEventListener(type, wake);
 
 // 키보드와 발표용 리모컨: 스페이스 재생/멈춤, 화살표·PageUp/Down 한 음씩
 document.addEventListener("keydown", (event) => {

@@ -21,24 +21,24 @@ const FINGERS = ["검지", "중지", "약지", "검지", "중지", "약지", "�
 
 function hole(x, y, r, state, color) {
   const fill = state === "x" ? color : "#fff";
-  let svg = `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" stroke="#17233f" stroke-width="3"/>`;
+  let svg = `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" stroke="#58627c" stroke-width="3"/>`;
   if (state === "h") {
-    svg += `<path d="M${x} ${y - r} A${r} ${r} 0 0 0 ${x} ${y + r} Z" fill="${color}" stroke="#17233f" stroke-width="3"/>`;
+    svg += `<path d="M${x} ${y - r} A${r} ${r} 0 0 0 ${x} ${y + r} Z" fill="${color}" stroke="#58627c" stroke-width="3"/>`;
   }
   return svg;
 }
 
 // code가 null이면 구멍을 흐리게 그린다(쉼표). missing이면 ✕를 겹쳐 "낼 수 없는 음"임을 알린다
-export function recorderSvg(code, { color = "#17233f", labels = true, missing = false } = {}) {
+export function recorderSvg(code, { color = "#58627c", labels = true, missing = false } = {}) {
   const states = code ?? "oooooooo";
   const view = labels ? "0 0 260 600" : "20 0 150 600";
   let svg = `<svg viewBox="${view}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${describe(code)}">
-    <path d="M99 8 Q130 -2 143 10 L152 92 L90 92 Z" fill="#f3e3bd" stroke="#17233f" stroke-width="3"/>
-    <rect x="90" y="92" width="62" height="450" rx="8" fill="#fff4d8" stroke="#17233f" stroke-width="3"/>
-    <rect x="106" y="66" width="30" height="14" rx="4" fill="#17233f"/>
-    <path d="M90 542 L80 592 L162 592 L152 542 Z" fill="#f3e3bd" stroke="#17233f" stroke-width="3"/>
-    <rect x="86" y="96" width="70" height="12" rx="5" fill="#e6cf98" stroke="#17233f" stroke-width="3"/>
-    <path d="M70 150 L90 150" stroke="#17233f" stroke-width="3" stroke-dasharray="4 4"/>`;
+    <path d="M99 8 Q130 -2 143 10 L152 92 L90 92 Z" fill="#f3e3bd" stroke="#58627c" stroke-width="3"/>
+    <rect x="90" y="92" width="62" height="450" rx="8" fill="#fff4d8" stroke="#58627c" stroke-width="3"/>
+    <rect x="106" y="66" width="30" height="14" rx="4" fill="#58627c"/>
+    <path d="M90 542 L80 592 L162 592 L152 542 Z" fill="#f3e3bd" stroke="#58627c" stroke-width="3"/>
+    <rect x="86" y="96" width="70" height="12" rx="5" fill="#e6cf98" stroke="#58627c" stroke-width="3"/>
+    <path d="M70 150 L90 150" stroke="#58627c" stroke-width="3" stroke-dasharray="4 4"/>`;
   svg += `<g opacity="${code ? 1 : 0.2}">` + hole(50, 150, 19, states[0], color);
   HOLE_Y.forEach((y, i) => {
     const state = states[i + 1];
@@ -49,12 +49,12 @@ export function recorderSvg(code, { color = "#17233f", labels = true, missing = 
   svg += "</g>";
   if (missing) svg += `<text x="121" y="360" text-anchor="middle" font-size="110" fill="#d92d3a">✕</text>`;
   if (labels) {
-    svg += `<g font-size="19" fill="#17233f" text-anchor="middle"><text x="50" y="190">뒤 엄지</text></g>
-      <g font-size="18" fill="#17233f">`;
+    svg += `<g font-size="19" fill="#6b7590" text-anchor="middle"><text x="50" y="190">뒤 엄지</text></g>
+      <g class="fingers" font-size="18" fill="#8a93a8">`;
     HOLE_Y.forEach((y, i) => (svg += `<text x="164" y="${y + 6}">${FINGERS[i]}</text>`));
     svg += `</g>
-      <path d="M208 136 h10 v136 h-10 M208 322 h10 v198 h-10" fill="none" stroke="#17233f" stroke-width="3"/>
-      <g font-size="21" fill="#17233f" font-weight="700">
+      <path d="M208 136 h10 v136 h-10 M208 322 h10 v198 h-10" fill="none" stroke="#c3cadb" stroke-width="3"/>
+      <g font-size="21" fill="#6b7590">
         <text x="226" y="196" writing-mode="tb">왼손</text><text x="226" y="404" writing-mode="tb">오른손</text>
       </g>`;
   }
