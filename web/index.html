@@ -41,6 +41,7 @@
   <header class="bar">
     <button id="back">곡 목록</button>
     <h2 id="title"></h2>
+    <div id="parts" class="segment" role="group" aria-label="성부" hidden></div>
     <div class="segment" role="group" aria-label="리코더 운지 방식">
       <button data-system="german">저먼식</button>
       <button data-system="baroque">바로크식</button>
@@ -52,14 +53,16 @@
   <p id="warning" hidden></p>
 
   <section class="board">
-    <div id="fingering"></div>
+    <div id="fingering" class="fingering"></div>
     <div class="now">
       <p id="turn" hidden></p>
-      <p id="register"></p>
-      <p id="name" aria-live="off"></p>
-      <div id="staff"></div>
-      <p id="tip"></p>
+      <p id="part-label" class="part-label" hidden>1성부</p>
+      <p id="register" class="register"></p>
+      <p id="name" class="name" aria-live="off"></p>
+      <div id="staff" class="staff"></div>
+      <p id="tip" class="tip"></p>
     </div>
+    <div id="others" hidden></div>
     <div class="next">
       <h3>다음 음</h3>
       <p id="next-name"></p>
@@ -89,6 +92,7 @@
       <button data-toggle="countIn">예비박</button>
       <button data-toggle="metronome">박자 소리</button>
       <button data-toggle="sound">리코더 소리</button>
+      <button data-toggle="withOthers" id="with-others" hidden>다른 성부도 듣기</button>
       <button data-toggle="echo">따라 부르기</button>
       <button data-toggle="loop">반복</button>
       <button id="section">구간 고르기</button>

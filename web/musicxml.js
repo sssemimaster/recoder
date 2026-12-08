@@ -68,9 +68,9 @@ function playOrder(measures) {
   return order;
 }
 
-// 한 마디를 읽는다. 화음이나 여러 성부는 가장 높은 음 하나만 남긴다
-function readMeasure(measure, state) {
-  const events = new Map();
+// 한 파트의 한 마디에 있는 음표를 시작 위치·보표·성부와 함께 읽는다
+function readMeasure(measure, state, partIndex) {
+  const events = [];
   let cursor = 0, lastStart = 0;
   for (const el of children(measure)) {
     if (el.tagName === "attributes" && text(el, "divisions")) {
@@ -96,41 +96,100 @@ function readMeasure(measure, state) {
     const tied = [...all(el, "tie"), ...all(el, "tied")].some((t) => t.getAttribute("type") === "stop");
     // 인식 엔진은 붙임줄을 이음줄(slur)로 적기도 한다: 같은 높이의 이웃한 두 음을 잇는 이음줄은 붙임줄이다
     const slur = (type) => all(el, "slur").some((s) => s.getAttribute("type") === type);
-    const key = start.toFixed(4);
-    const old = events.get(key);
-    if (!old || (midi ?? -1) > (old.midi ?? -1)) events.set(key, { start, midi, flat, beats: length, tied, slurStart: slur("start"), slurStop: slur("stop") });
+    events.push({
+      staff: `${partIndex}:${text(el, "staff") || 1}`, voice: text(el, "voice") || "1",
+      start, midi, flat, beats: length, tied, slurStart: slur("start"), slurStop: slur("stop"),
+    });
   }
-  return [...events.values()].sort((a, b) => a.start - b.start);
+  return events;
 }
 
-// 문서 여러 개(PDF의 쪽들)를 이어 붙여 { tempo, beatsPerBar, notes }를 돌려준다
-export function convert(documents) {
-  const measures = [];
-  const parsed = [];
-  let tempo = null;
-  let beatsPerBar = null;
-  for (const doc of documents) {
-    const part = first(doc, "part-list") ? all(doc, "part").find((p) => first(p, "measure")) : first(doc, "part");
-    if (!part) continue;
-    const state = { divisions: 1 };
-    for (const measure of all(part, "measure")) {
-      measures.push(measure);
-      parsed.push(readMeasure(measure, state));
-      tempo ??= findTempo(measure);
-      const time = first(measure, "time");
-      if (time) beatsPerBar ??= (Number(text(time, "beats")) * 4) / Number(text(time, "beat-type")) || null;
-    }
+const height = (e) => e.midi ?? -1;
+const groupBy = (items, key) => {
+  const groups = new Map();
+  for (const item of items) groups.set(key(item), [...(groups.get(key(item)) ?? []), item]);
+  return [...groups.values()];
+};
+// 같은 시각에 시작하는 음 가운데 하나만 고른다
+const line = (events, pick) =>
+  groupBy(events, (e) => e.start.toFixed(4))
+    .map((same) => same.reduce(pick))
+    .sort((a, b) => a.start - b.start);
+const highest = (a, b) => (height(b) > height(a) ? b : a);
+const lowest = (a, b) => (b.midi !== null && (a.midi === null || b.midi < a.midi) ? b : a);
+
+// 마디의 음표를 성부별 줄로 나눈다. 보표가 여럿이면 보표마다, 한 보표면 성부 번호나 화음으로 나눈다
+function splitLines(events) {
+  const staves = groupBy(events, (e) => e.staff).sort((a, b) => a[0].staff.localeCompare(b[0].staff));
+  if (staves.length > 1) return staves.map((staff) => line(staff, highest));
+  const voices = groupBy(events, (e) => e.voice);
+  if (voices.length > 1) {
+    const mean = (v) => v.reduce((sum, e) => sum + height(e), 0) / v.length;
+    return voices.sort((a, b) => mean(b) - mean(a)).map((v) => line(v, highest));
   }
+  const top = line(events, highest);
+  return top.length < events.length ? [top, line(events, lowest)] : [top];
+}
+
+// 빈 곳은 쉼표로 채워 모든 성부의 마디 길이를 맞춘다
+function fill(events, length) {
+  const out = [];
+  let cursor = 0;
+  const rest = (beats) => out.push({ midi: null, beats, tied: false });
+  for (const ev of events) {
+    if (ev.start - cursor > 1e-3) rest(ev.start - cursor);
+    out.push(ev);
+    cursor = ev.start + ev.beats;
+  }
+  if (length - cursor > 1e-3) rest(length - cursor);
+  return out;
+}
+
+// 도돌이표를 펼치면서 붙임줄로 이어진 음을 합친다
+function unfold(order, bars, voice) {
   const notes = [];
   let slurOpen = false; // 바로 앞 음에서 이음줄이 시작됐는지
-  for (const [bar, i] of playOrder(measures).entries()) {
-    for (const ev of parsed[i]) {
+  for (const [bar, i] of order.entries()) {
+    // 성부가 적은 마디(제창 부분 등)는 마지막 줄을 함께 부른다
+    for (const ev of bars[i][Math.min(voice, bars[i].length - 1)] ?? []) {
       const prev = notes.at(-1);
       if (prev && ev.midi !== null && prev.midi === ev.midi && (ev.tied || (slurOpen && ev.slurStop))) prev.beats += ev.beats;
       else notes.push({ midi: ev.midi, beats: ev.beats, bar, ...(ev.flat ? { flat: true } : {}) });
       slurOpen = ev.slurStart;
     }
   }
-  if (!notes.some((n) => n.midi !== null)) throw new Error("음표를 찾지 못했습니다.");
-  return { tempo: Math.round(tempo ?? DEFAULT_TEMPO), beatsPerBar: beatsPerBar ?? 4, notes };
+  return notes;
+}
+
+// 문서 여러 개(PDF의 쪽들)를 이어 붙여 { tempo, beatsPerBar, notes, more? }를 돌려준다.
+// notes는 1성부, more는 2성부부터의 목록. 한 쪽을 성부별로 나눠 읽었으면 그 쪽은 문서의 배열이다
+export function convert(documents) {
+  const measures = []; // 도돌이표를 읽을 첫 파트의 마디
+  const bars = []; // 마디마다 성부별 음표
+  let tempo = null;
+  let beatsPerBar = null;
+  for (const page of documents) {
+    const parts = [page].flat().flatMap((doc) => all(doc, "part").filter((p) => first(p, "measure")).map((p) => all(p, "measure")));
+    if (!parts.length) continue;
+    const states = parts.map(() => ({ divisions: 1 }));
+    const count = Math.max(...parts.map((p) => p.length));
+    Array.from({ length: count }, (_, m) => {
+      const measure = parts[0][m] ?? parts.find((p) => p[m])[m];
+      measures.push(measure);
+      const events = parts.flatMap((part, k) => (part[m] ? readMeasure(part[m], states[k], k) : []));
+      const length = Math.max(0, ...events.map((e) => e.start + e.beats));
+      bars.push(splitLines(events).map((l) => fill(l, length)));
+      tempo ??= findTempo(measure);
+      const time = first(measure, "time");
+      if (time) beatsPerBar ??= (Number(text(time, "beats")) * 4) / Number(text(time, "beat-type")) || null;
+    });
+  }
+  const order = playOrder(measures);
+  const count = Math.max(1, ...bars.map((b) => b.length));
+  const sounding = (notes) => notes.some((n) => n.midi !== null);
+  const voices = Array.from({ length: count }, (_, k) => unfold(order, bars, k)).filter(sounding);
+  if (!voices.length) throw new Error("음표를 찾지 못했습니다.");
+  const [notes, ...rest] = voices;
+  const more = rest.filter((v) => JSON.stringify(v) !== JSON.stringify(notes));
+  return { tempo: Math.round(tempo ?? DEFAULT_TEMPO), beatsPerBar: beatsPerBar ?? 4, notes, ...(more.length ? { more } : {}) };
 }

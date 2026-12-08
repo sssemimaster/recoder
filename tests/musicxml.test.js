@@ -58,3 +58,45 @@ test("화음은 가장 높은 음", () => {
 test("음표가 없으면 오류", () => {
   assert.throws(() => convert([doc("")]), /음표를 찾지 못했습니다/);
 });
+
+const staffNote = (step, staff, duration = 1) =>
+  `<note><pitch><step>${step}</step><octave>5</octave></pitch><duration>${duration}</duration><voice>${staff}</voice><staff>${staff}</staff></note>`;
+const names = (notes) => notes.map((n) => n.midi);
+
+test("보표 두 개는 두 성부", () => {
+  const song = convert([doc(staffNote("E", 1) + "<backup><duration>1</duration></backup>" + staffNote("C", 2))]);
+  assert.deepEqual(names(song.notes), [76]);
+  assert.deepEqual(song.more.map(names), [[72]]);
+});
+
+test("한 보표의 화음은 위가 1성부, 아래가 2성부이고 홑음은 함께 분다", () => {
+  const song = convert([doc(note("C") + note("G", "<chord/>") + note("D"))]);
+  assert.deepEqual(names(song.notes), [79, 74]);
+  assert.deepEqual(song.more.map(names), [[72, 74]]);
+});
+
+test("파트 두 개도 두 성부", () => {
+  const xml = `<score-partwise><part id="P1"><measure>${note("E")}</measure></part><part id="P2"><measure>${note("C")}</measure></part></score-partwise>`;
+  const song = convert([new DOMParser().parseFromString(xml, "application/xml")]);
+  assert.deepEqual([names(song.notes), ...song.more.map(names)], [[76], [72]]);
+});
+
+test("제창 마디와 2부 마디가 섞여도 박이 맞는다", () => {
+  const duet = staffNote("E", 1, 2) + "<backup><duration>2</duration></backup>" + staffNote("C", 2);
+  const song = convert([doc(note("G")), doc(duet)]);
+  assert.deepEqual(names(song.notes), [79, 76]);
+  assert.deepEqual(names(song.more[0]), [79, 72, null]); // 2성부의 빈 박은 쉼표
+  const beats = (notes) => notes.reduce((sum, n) => sum + n.beats, 0);
+  assert.equal(beats(song.notes), beats(song.more[0]));
+});
+
+test("한 성부 곡에는 more가 없다", () => {
+  assert.equal(convert([doc(note("C"))]).more, undefined);
+});
+
+test("성부별로 나눠 읽은 쪽은 문서 배열로 합친다", () => {
+  const long = note("C") + note("C");
+  const song = convert([[doc(note("E") + note("D"), note("E")), doc(long)]]);
+  assert.deepEqual(names(song.notes), [76, 74, 76]);
+  assert.deepEqual(names(song.more[0]), [72, 72, 76]); // 모자란 마디는 함께 분다
+});

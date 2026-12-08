@@ -1,12 +1,12 @@
 import "@fontsource/jua";
 import "@fontsource/noto-music";
 import "./style.css";
-import { buildQueue, createPlayer, playOne } from "./engine.js";
+import { buildQueue, createPlayer, playOne, soundingAt, startsOf } from "./engine.js";
 import { describe, fingering, recorderSvg } from "./fingering.js";
 import { convert } from "./musicxml.js";
 import { REST_COLOR, spell, staffSvg } from "./notes.js";
 import { readScore } from "./score.js";
-import { BUILT_IN, cleanSong, removeSong, saveSong, savedSongs } from "./songs.js";
+import { BUILT_IN, cleanSong, partsOf, removeSong, saveSong, savedSongs } from "./songs.js";
 
 const $ = (id) => document.getElementById(id);
 const all = (selector) => document.querySelectorAll(selector);
@@ -41,7 +41,17 @@ const state = {
   echo: false,
   loop: false,
   hideNames: false,
+  view: "all", // 여러 성부 곡: "all"(함께) 또는 성부 번호
+  withOthers: false, // 한 성부만 볼 때 다른 성부 소리도 듣기
 };
+
+const multi = () => partsOf(state.song).length > 1;
+const together = () => multi() && state.view === "all";
+// 화면의 음 순서·구간·고치기의 기준이 되는 성부
+const lead = () => (multi() && state.view !== "all" ? state.view : 0);
+const leadNotes = () => partsOf(state.song)[lead()];
+const otherParts = () => partsOf(state.song).map((notes, part) => ({ part, notes })).filter((p) => p.part !== lead());
+const octave = () => (prefs.instrument === "soprano" ? 12 : 0); // 소프라노는 적힌 음보다 한 옥타브 높게 난다
 
 const player = createPlayer({
   settings: () => ({
@@ -50,7 +60,8 @@ const player = createPlayer({
     metronome: prefs.metronome,
     sound: prefs.sound,
     loop: state.loop,
-    octave: prefs.instrument === "soprano" ? 12 : 0, // 소프라노는 적힌 음보다 한 옥타브 높게 난다
+    octave: octave(),
+    playOthers: together() || state.withOthers,
   }),
   onCount: (n) => {
     $("register").textContent = "준비";
@@ -64,6 +75,7 @@ const player = createPlayer({
     $("turn").classList.toggle("mine", mine);
     show(i);
   },
+  onOther: (part, j) => together() && showVoice(part, j),
   onEnd: () => reset(),
 });
 
@@ -77,22 +89,58 @@ function tipFor(note, code) {
   return "";
 }
 
-function show(i) {
-  state.current = i;
-  const note = state.song.notes[i];
+// 성부 하나의 운지·계이름·오선을 el 안의 칸에 그린다
+function drawVoice(el, note) {
   const { name, sign, register, color } = spell(note);
   const code = fingering(note.midi, prefs.system, prefs.instrument);
   const hidden = state.hideNames && note.midi !== null;
-  document.querySelector(".board").style.setProperty("--note", color);
-  $("fingering").innerHTML = recorderSvg(code, { color, missing: note.midi !== null && !code });
-  $("fingering").title = describe(code);
-  $("register").textContent = hidden ? "" : register;
-  $("name").textContent = hidden ? "?" : name + sign;
-  $("name").style.color = color;
-  $("staff").innerHTML = staffSvg(note);
-  $("tip").textContent = tipFor(note, code);
+  const part = (selector) => el.querySelector(selector);
+  part(".fingering").innerHTML = recorderSvg(code, { color, missing: note.midi !== null && !code });
+  part(".fingering").title = describe(code);
+  part(".register").textContent = hidden ? "" : register;
+  part(".name").textContent = hidden ? "?" : name + sign;
+  part(".name").style.color = color;
+  part(".staff").innerHTML = staffSvg(note);
+  part(".tip").textContent = tipFor(note, code);
+}
 
-  const next = state.song.notes[i + 1];
+function showVoice(part, j) {
+  const el = $("others").querySelector(`[data-part="${part}"]`);
+  const note = partsOf(state.song)[part][j] ?? { midi: null, beats: 1 };
+  if (el) drawVoice(el, note);
+}
+
+// 함께 보기에서 쓸 성부 칸을 만든다
+function layoutVoices() {
+  const board = document.querySelector(".board");
+  board.classList.toggle("together", together());
+  $("others").hidden = !together();
+  $("part-label").hidden = !multi();
+  $("part-label").textContent = `${lead() + 1}성부`;
+  $("others").replaceChildren(
+    ...(together() ? otherParts() : []).map(({ part }) => {
+      const voice = make("div", undefined, "voice");
+      voice.dataset.part = part;
+      const info = make("div", undefined, "now");
+      info.append(make("p", `${part + 1}성부`, "part-label"), make("p", "", "register"), make("p", "", "name"), make("div", undefined, "staff"), make("p", "", "tip"));
+      voice.append(make("div", undefined, "fingering"), info);
+      return voice;
+    }),
+  );
+}
+
+function show(i) {
+  state.current = i;
+  const notes = leadNotes();
+  const note = notes[i];
+  document.querySelector(".board").style.setProperty("--note", spell(note).color);
+  drawVoice(document.querySelector(".board"), note);
+  if (together()) {
+    const beat = startsOf(notes)[i];
+    for (const other of otherParts()) showVoice(other.part, soundingAt(other.notes, beat));
+  }
+
+  const next = notes[i + 1];
   const nextCode = next ? fingering(next.midi, prefs.system, prefs.instrument) : null;
   $("next-name").textContent = !next ? "끝" : state.hideNames && next.midi !== null ? "?" : spell(next).name + spell(next).sign;
   $("next-fingering").innerHTML = next ? recorderSvg(nextCode, { color: spell(next).color, labels: false, missing: next.midi !== null && !nextCode }) : "";
@@ -107,7 +155,7 @@ function show(i) {
 }
 
 function drawRibbon() {
-  const { notes } = state.song;
+  const notes = leadNotes();
   $("ribbon").replaceChildren(
     ...notes.map((note, i) => {
       const { name, sign, color, register } = spell(note);
@@ -145,8 +193,10 @@ function pick(i) {
     return;
   }
   reset(i);
-  const { midi } = state.song.notes[i];
-  if (midi !== null && prefs.sound) playOne(midi + (prefs.instrument === "soprano" ? 12 : 0));
+  const beat = startsOf(leadNotes())[i];
+  const heard = together() ? otherParts().map((o) => o.notes[soundingAt(o.notes, beat)]) : [];
+  const midis = [leadNotes()[i], ...heard].filter((n) => n && n.midi !== null).map((n) => n.midi + octave());
+  if (midis.length && prefs.sound) playOne(...midis);
 }
 
 // 재생을 멈추고 지정한 음(없으면 시작 위치)을 보여 준다
@@ -167,7 +217,8 @@ function toggle() {
     show(state.current); // 예비박 중에 멈춰도 음 표시로 되돌린다
     return;
   }
-  const { notes, beatsPerBar } = state.song;
+  const notes = leadNotes();
+  const { beatsPerBar } = state.song;
   const queue = buildQueue(notes, { ...state.section, echo: state.echo });
   // 멈춘 곳에서 이어서. 음을 직접 골랐다면 그 음부터
   let position = state.paused ? state.queuePos : queue.findIndex((q) => q.i === state.current);
@@ -175,11 +226,11 @@ function toggle() {
   state.paused = false;
   state.queuePos = position;
   $("play").textContent = "⏸ 멈춤";
-  player.start(notes, queue, position, beatsPerBar);
+  player.start(notes, queue, position, beatsPerBar, multi() ? otherParts() : []);
 }
 
 function step(delta) {
-  const last = state.song.notes.length - 1;
+  const last = leadNotes().length - 1;
   pick(Math.min(last, Math.max(0, state.current + delta)));
 }
 
@@ -194,16 +245,40 @@ function sync() {
   $("editor").hidden = !state.editing;
   $("instrument").value = prefs.instrument;
   $("bpm").textContent = $("tempo").value;
+  for (const b of all("[data-view]")) b.setAttribute("aria-pressed", String(b.dataset.view) === String(state.view));
+  $("with-others").hidden = !multi() || together();
+}
+
+function drawParts() {
+  const views = multi() ? ["all", ...partsOf(state.song).keys()] : [];
+  $("parts").hidden = !views.length;
+  $("parts").replaceChildren(
+    ...views.map((view) => {
+      const button = make("button", view === "all" ? "함께" : `${view + 1}성부`);
+      button.dataset.view = view;
+      button.onclick = () => {
+        reset(0);
+        Object.assign(state, { view, section: null, choosing: null, loop: false, current: 0 });
+        layoutVoices();
+        sync();
+        drawRibbon();
+        reset(0);
+      };
+      return button;
+    }),
+  );
 }
 
 function openSong(song, images = []) {
   player.stop();
-  Object.assign(state, { song: structuredClone(song), images, section: null, choosing: null, editing: false });
+  Object.assign(state, { song: structuredClone(song), images, section: null, choosing: null, editing: false, view: "all", current: 0 });
   $("home").hidden = true;
   $("stage").hidden = false;
   $("title").textContent = song.title;
   $("tempo").value = song.tempo;
   $("score-open").hidden = !images.length;
+  drawParts();
+  layoutVoices();
   sync();
   drawRibbon();
   reset(0);
@@ -212,15 +287,18 @@ function openSong(song, images = []) {
 
 function editSong(action) {
   const { song } = state;
-  const note = song.notes[state.current];
+  const notes = leadNotes();
+  const note = notes[state.current];
   reset(state.current);
   if (action.startsWith("octave")) {
     const delta = action === "octave-up" ? 12 : -12;
-    for (const n of song.notes) if (n.midi !== null) n.midi = Math.min(127, Math.max(0, n.midi + delta));
+    for (const n of partsOf(song).flat()) if (n.midi !== null) n.midi = Math.min(127, Math.max(0, n.midi + delta));
   } else if (action === "delete") {
-    if (song.notes.length === 1) return;
-    song.notes.splice(state.current, 1);
-    state.current = Math.min(state.current, song.notes.length - 1);
+    if (notes.length === 1) return;
+    const [removed] = notes.splice(state.current, 1);
+    // 여러 성부는 박이 어긋나지 않게 지운 길이를 이웃 음에 더한다
+    if (multi()) notes[Math.max(0, state.current - 1)].beats += removed.beats;
+    state.current = Math.min(state.current, notes.length - 1);
     state.section = null;
   } else if (action === "rest") {
     note.midi = null;
@@ -249,7 +327,8 @@ function songItem(song, removable) {
   const open = make("button", undefined, "open");
   const first = song.notes.find((n) => n.midi !== null);
   open.style.setProperty("--note", first ? spell(first).color : REST_COLOR);
-  open.append(make("strong", song.title), make("small", song.hint ?? `음 ${song.notes.length}개`));
+  const voices = partsOf(song).length;
+  open.append(make("strong", song.title), make("small", song.hint ?? (voices > 1 ? `${voices}성부` : `음 ${song.notes.length}개`)));
   open.onclick = () => openSong(song);
   item.append(open);
   if (removable) {
@@ -338,18 +417,25 @@ function openScore() {
   $("score").showModal();
 }
 
-function printSheet() {
-  const { song } = state;
+function noteList(notes) {
   const list = make("ol");
-  song.notes.forEach((note, i) => {
+  notes.forEach((note, i) => {
     const { name, sign, register, color } = spell(note);
-    const item = make("li", undefined, song.notes[i - 1]?.bar !== note.bar ? "bar-start" : "");
+    const item = make("li", undefined, notes[i - 1]?.bar !== note.bar ? "bar-start" : "");
     const code = fingering(note.midi, prefs.system, prefs.instrument);
     item.innerHTML = recorderSvg(code, { color, labels: false, missing: note.midi !== null && !code });
     item.append(`${register} ${name}${sign}`.trim());
     list.append(item);
   });
-  $("sheet").replaceChildren(make("h1", `${song.title}  (${prefs.system === "german" ? "저먼식" : "바로크식"})`), make("p", "이름:"), list);
+  return list;
+}
+
+// 함께 보기면 모든 성부를, 아니면 고른 성부만 인쇄한다
+function printSheet() {
+  const parts = partsOf(state.song);
+  const chosen = together() ? [...parts.keys()] : [lead()];
+  const body = chosen.flatMap((k) => (multi() ? [make("h2", `${k + 1}성부`), noteList(parts[k])] : [noteList(parts[k])]));
+  $("sheet").replaceChildren(make("h1", `${state.song.title}  (${prefs.system === "german" ? "저먼식" : "바로크식"})`), make("p", "이름:"), ...body);
   window.print();
 }
 

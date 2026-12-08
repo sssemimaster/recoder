@@ -18,7 +18,7 @@ body {
   line-height: 1.5;
   word-break: keep-all;
 }
-h1, h2, h3, #name, #next-name, #turn, summary, strong { font-family: var(--display); font-weight: 400; }
+h1, h2, h3, .name, .part-label, #next-name, #turn, summary, strong { font-family: var(--display); font-weight: 400; }
 h1, h2, h3, p { margin: 0; }
 button, select {
   font: inherit;
@@ -75,13 +75,22 @@ footer { margin-top: 40px; font-size: 0.85rem; }
   padding: 14px;
 }
 .board > * { min-height: 0; min-width: 0; }
-#fingering svg { width: 100%; height: 100%; }
+.fingering svg { width: 100%; height: 100%; }
 .now { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
-#register { font-size: 1.6rem; min-height: 1.5em; }
-#name { font-size: clamp(4rem, 17vh, 11rem); line-height: 1; color: var(--note); min-height: 1em; }
-#staff { width: min(100%, 360px); flex: 0 1 220px; min-height: 90px; }
-#staff svg { width: 100%; height: 100%; }
-#tip { font-size: 1.15rem; min-height: 1.5em; }
+.register { font-size: 1.6rem; min-height: 1.5em; }
+.name { font-size: clamp(4rem, 17vh, 11rem); line-height: 1; color: var(--note); min-height: 1em; }
+.staff { width: min(100%, 360px); flex: 0 1 220px; min-height: 90px; }
+.staff svg { width: 100%; height: 100%; }
+.tip { font-size: 1.15rem; min-height: 1.5em; }
+.part-label { font-size: 1.6rem; padding: 0 18px; border: 3px solid var(--ink); border-radius: 99px; }
+
+/* 여러 성부 함께 보기: 성부마다 같은 크기의 리코더와 계이름 */
+.board.together { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr); }
+.board.together .next { display: none; }
+.board.together .name { font-size: clamp(3rem, 13vh, 8rem); }
+#others { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); border-left: 3px dashed var(--line); }
+.voice { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: 0; }
+.voice > * { min-height: 0; min-width: 0; }
 #turn { font-size: 1.8rem; padding: 2px 20px; border-radius: 99px; background: var(--paper); }
 #turn.mine { background: var(--sun); }
 .next { display: flex; flex-direction: column; align-items: center; border-left: 3px dashed var(--line); }
@@ -120,7 +129,9 @@ dialog::backdrop { background: rgb(23 35 63 / 0.6); }
   #stage { height: auto; min-height: 100dvh; }
   .board { flex: none; height: 440px; grid-template-columns: 1.2fr 1fr; }
   .next { display: none; }
-  #name { font-size: 4.5rem; }
+  .name, .board.together .name { font-size: 4.5rem; }
+  .board.together { grid-template-columns: 1fr 1fr; height: auto; grid-auto-rows: 400px; }
+  #others { grid-column: 1 / -1; grid-auto-flow: row; border-left: 0; border-top: 3px dashed var(--line); }
   #mascot { display: none; }
 }
 
@@ -129,6 +140,7 @@ dialog::backdrop { background: rgb(23 35 63 / 0.6); }
   body { background: var(--white); }
   #sheet { display: block; }
   #sheet h1 { font-size: 22pt; }
+  #sheet h2 { font-size: 15pt; }
   #sheet ol { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(8, 1fr); gap: 3mm; }
   #sheet li { text-align: center; font-family: var(--display); font-size: 13pt; break-inside: avoid; border-bottom: 2px solid #999; }
   #sheet li.bar-start { border-left: 2px solid var(--ink); }

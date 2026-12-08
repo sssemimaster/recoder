@@ -30,6 +30,12 @@ OCR_MODELS = {
 }
 
 
+# 오선 아래 숫자 같은 표시가 있으면 타브 악보인지 확인하려고 이 파일을 읽는다(없으면 그 쪽 인식이 실패)
+TAB_DIGITS = "tab-digits-037fac028e12.onnx"
+TAB_DIGITS_URL = f"https://github.com/jymen/homr-web/releases/download/models-homr0.7.0/{TAB_DIGITS}"
+TAB_DIGITS_SHA256 = "037fac028e121b4d133e5f6bcd1099a1914e692e68ed90f7d3e1bb94d5bdcda3"
+
+
 def save(out, name, data, expected):
     actual = hashlib.sha256(data).hexdigest()
     if actual != expected:
@@ -46,6 +52,8 @@ def main(out):
         with urllib.request.urlopen(url, timeout=600) as response:
             archive = zipfile.ZipFile(io.BytesIO(response.read()))
         save(out, name, archive.read(name), digest)
+    with urllib.request.urlopen(TAB_DIGITS_URL, timeout=600) as response:
+        save(out, TAB_DIGITS, response.read(), TAB_DIGITS_SHA256)
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([sys.executable, "-m", "pip", "download", "-q", "--no-deps",
                         "rapidocr==3.9.2", "-d", tmp], check=True)
