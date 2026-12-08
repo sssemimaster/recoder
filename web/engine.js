@@ -63,6 +63,27 @@ function tone(ctx, midi, start, length, volume = 0.25) {
   }
 }
 
+// 피아노와 비슷한 음색: 바로 울리고 서서히 사라지며, 높은 배음이 먼저 줄어든다
+export function piano(ctx, midi, start, length, volume) {
+  const osc = ctx.createOscillator();
+  const filter = ctx.createBiquadFilter();
+  const gain = ctx.createGain();
+  const frequency = 440 * 2 ** ((midi - 69) / 12);
+  osc.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(7), new Float32Array([0, 1, 0.45, 0.25, 0.12, 0.07, 0.04])));
+  osc.frequency.value = frequency;
+  filter.type = "lowpass";
+  filter.frequency.setValueAtTime(Math.min(8000, frequency * 8), start);
+  filter.frequency.exponentialRampToValueAtTime(frequency * 2, start + 0.6);
+  const end = start + length + 0.15;
+  gain.gain.setValueAtTime(0, start);
+  gain.gain.linearRampToValueAtTime(volume, start + 0.008);
+  gain.gain.exponentialRampToValueAtTime(volume * 0.18, end - 0.1);
+  gain.gain.linearRampToValueAtTime(0, end);
+  osc.connect(filter).connect(gain).connect(ctx.destination);
+  osc.start(start);
+  osc.stop(end);
+}
+
 function click(ctx, time, accent) {
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
@@ -96,8 +117,8 @@ export function createPlayer({ settings, onNote, onOther, onCount, onEnd }) {
     wake = null;
   }
 
-  // others: 함께 가는 다른 성부 [{ part, notes }]
-  function start(notes, queue, position, beatsPerBar, others = []) {
+  // others: 함께 가는 다른 성부 [{ part, notes }], backing: 반주 [{ beat, beats, midis, volume }]
+  function start(notes, queue, position, beatsPerBar, others = [], backing = []) {
     stop();
     preview?.close();
     preview = null;
@@ -147,6 +168,14 @@ export function createPlayer({ settings, onNote, onOther, onCount, onEnd }) {
             if (midi !== null && audible && options.playOthers) tone(ctx, midi + options.octave, when, hit.beats * spb, volume);
             // 첫 음과 같은 순간의 표시는 onNote 뒤에 실행된다
             later(when, () => onOther(other.part, hit.j));
+          }
+        }
+        // 반주는 리코더 소리를 끄거나 내가 불 차례에도 들려준다
+        if (options.backing) {
+          for (const event of backing) {
+            const offset = event.beat - starts[item.i];
+            if (offset < -1e-6 || offset >= note.beats - 1e-6) continue;
+            for (const midi of event.midis) piano(ctx, midi, time + offset * spb, event.beats * spb, event.volume);
           }
         }
         time += note.beats * spb;

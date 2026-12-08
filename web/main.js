@@ -1,6 +1,7 @@
 import "@fontsource/jua";
 import "@fontsource/noto-music";
 import "./style.css";
+import { accompaniment } from "./accompany.js";
 import { buildQueue, createPlayer, playOne, soundingAt, startsOf } from "./engine.js";
 import { describe, fingering, recorderSvg } from "./fingering.js";
 import { convert } from "./musicxml.js";
@@ -21,14 +22,14 @@ const make = (tag, text, className) => {
 };
 
 const PREFS = "recorder-class.prefs";
-const prefs = { system: "german", instrument: "soprano", countIn: true, metronome: false, sound: true };
+const prefs = { system: "german", instrument: "soprano", countIn: true, metronome: false, sound: true, backing: false };
 try {
   Object.assign(prefs, JSON.parse(localStorage.getItem(PREFS) ?? "{}"));
 } catch {}
 const remember = () => {
   try {
-    const { system, instrument, countIn, metronome, sound } = prefs;
-    localStorage.setItem(PREFS, JSON.stringify({ system, instrument, countIn, metronome, sound }));
+    const { system, instrument, countIn, metronome, sound, backing } = prefs;
+    localStorage.setItem(PREFS, JSON.stringify({ system, instrument, countIn, metronome, sound, backing }));
   } catch {}
 };
 
@@ -62,6 +63,7 @@ const player = createPlayer({
     countIn: prefs.countIn,
     metronome: prefs.metronome,
     sound: prefs.sound,
+    backing: prefs.backing,
     loop: state.loop,
     octave: octave(),
     playOthers: together() || state.withOthers,
@@ -234,7 +236,7 @@ function toggle() {
   state.queuePos = position;
   $("play").textContent = "⏸ 멈춤";
   $("stage").classList.add("playing");
-  player.start(notes, queue, position, beatsPerBar, multi() ? otherParts() : []);
+  player.start(notes, queue, position, beatsPerBar, multi() ? otherParts() : [], accompaniment(state.song));
 }
 
 function step(delta) {
