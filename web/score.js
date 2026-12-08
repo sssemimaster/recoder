@@ -3,6 +3,7 @@ import { createRecognizer } from "homr-web";
 import { unzipSync, strFromU8 } from "fflate";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import pdfWorker from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
+import { partBands } from "./staves.js";
 
 pdfjs.GlobalWorkerOptions.workerSrc = pdfWorker;
 
@@ -41,7 +42,57 @@ function readMxl(bytes) {
   return parseXml(strFromU8(files[path]));
 }
 
+const toBlob = (canvas) => new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+
+// 여러 성부 쪽이면 성부별 그림 목록을, 아니면 원래 그림 하나를 돌려준다
+async function splitParts(image) {
+  const bitmap = await createImageBitmap(image);
+  const { width, height } = bitmap;
+  const source = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true });
+  source.fillStyle = "white";
+  source.fillRect(0, 0, width, height);
+  source.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  const { data } = source.getImageData(0, 0, width, height);
+  const dark = (x, y) => x < width && data[(y * width + x) * 4] + data[(y * width + x) * 4 + 1] + data[(y * width + x) * 4 + 2] < 480;
+  const parts = partBands({ width, height, dark });
+  if (!parts) return [image];
+
+  return Promise.all(parts.map((bands) => {
+    const gap = Math.round(3 * bands[0].space);
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = bands.reduce((sum, b) => sum + b.to - b.from + gap, gap);
+    const out = canvas.getContext("2d");
+    out.fillStyle = "white";
+    out.fillRect(0, 0, canvas.width, canvas.height);
+    let y = gap;
+    for (const b of bands) {
+      out.drawImage(source.canvas, 0, b.from, width, b.to - b.from, 0, y, width, b.to - b.from);
+      // 묶음표와 단을 잇는 세로줄 조각을 지운다
+      const edge = b.left + 0.4 * b.space;
+      out.fillRect(0, y, Math.max(0, b.left - 0.3 * b.space), b.to - b.from);
+      out.fillRect(0, y, edge, Math.max(0, b.top - b.from - 1.5));
+      out.fillRect(0, y + b.bottom - b.from + 1.5, edge, Math.max(0, b.to - b.bottom - 1.5));
+      y += b.to - b.from + gap;
+    }
+    return toBlob(canvas);
+  }));
+}
+
 let recognizer = null;
+
+async function recognize(image, where, report) {
+  const result = await recognizer.recognizePage(image, {
+    ocr: false,
+    onProgress: ({ done, total }) => report(`${where} 읽는 중이에요.`, total ? done / total : null),
+  });
+  if (result.ok) return parseXml(result.musicXml);
+  if (result.error === "not_music") return null;
+  if (result.error === "worker_lost") recognizer = null;
+  console.error(result.error, result.log);
+  throw new Error(`${where} 인식에 실패했습니다 (${result.error}).`);
+}
 
 export async function readScore(file, report) {
   const name = file.name.toLowerCase();
@@ -59,17 +110,16 @@ export async function readScore(file, report) {
     images.push(image);
     const where = `${number}/${total}쪽`;
     report(`${where} 읽는 중이에요. 처음에는 몇 분 걸릴 수 있어요.`);
-    const result = await recognizer.recognizePage(image, {
-      ocr: false,
-      onProgress: ({ done, total: steps }) => report(`${where} 읽는 중이에요.`, steps ? done / steps : null),
-    });
-    if (result.ok) documents.push(parseXml(result.musicXml));
-    else if (result.error === "not_music") skipped.push(number);
-    else {
-      if (result.error === "worker_lost") recognizer = null;
-      console.error(result.error, result.log);
-      throw new Error(`${where} 인식에 실패했습니다 (${result.error}).`);
+    const parts = await splitParts(image);
+    const found = [];
+    for (const [k, part] of parts.entries()) {
+      recognizer ??= await createRecognizer({ baseUrl: asset("models/") });
+      const label = parts.length > 1 ? `${where} ${k + 1}성부` : where;
+      const doc = await recognize(part, label, report);
+      if (doc) found.push(doc);
     }
+    if (found.length) documents.push(found); // 한 쪽 = 성부별 문서 목록
+    else skipped.push(number);
   }
   if (!documents.length) throw new Error("악보(오선)를 찾지 못했습니다.");
   return { documents, skipped, images };

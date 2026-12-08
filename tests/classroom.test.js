@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildQueue } from "../web/engine.js";
+import { buildQueue, soundingAt, within } from "../web/engine.js";
 import { fingering } from "../web/fingering.js";
 import { spell } from "../web/notes.js";
 import { BUILT_IN, cleanSong, parseTune } from "../web/songs.js";
@@ -56,4 +56,13 @@ test("연습곡은 모두 운지가 있고 마디 길이가 4박", () => {
 test("잘못된 곡 파일은 거절", () => {
   assert.equal(cleanSong({ title: "x", notes: [{ midi: "60", beats: 1 }] }), null);
   assert.equal(cleanSong({ title: "x", notes: [] }), null);
+});
+
+test("다른 성부는 같은 박에 맞춰 울린다", () => {
+  const notes = parseTune("C4:2 D4 E4");
+  assert.deepEqual(within(notes, 0, 1).map((h) => h.j), [0]);
+  assert.deepEqual(within(notes, 1, 2), []); // 이미 울리는 음은 다시 시작하지 않는다
+  assert.deepEqual(within(notes, 1, 2, true), [{ j: 0, offset: 0, beats: 1 }]); // 중간부터 재생하면 남은 길이만
+  assert.deepEqual(within(notes, 2, 4).map((h) => [h.j, h.offset]), [[1, 0], [2, 1]]);
+  assert.equal(soundingAt(notes, 1), 0);
 });

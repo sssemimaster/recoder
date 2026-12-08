@@ -35,16 +35,25 @@ export const BUILT_IN = [
 const KEY = "recorder-class.songs";
 
 // 파일에서 가져오거나 저장소에서 읽은 값을 확인한다
+const validNotes = (notes) => Array.isArray(notes) && notes.length > 0 &&
+  notes.every((n) => (n.midi === null || (Number.isInteger(n.midi) && n.midi >= 0 && n.midi <= 127)) && n.beats > 0 && n.beats <= 64);
+const copyNotes = (notes) => notes.map((n) => ({ midi: n.midi, beats: Number(n.beats), bar: Number(n.bar) || 0, ...(n.flat ? { flat: true } : {}) }));
+
+// 곡의 모든 성부. notes가 1성부, more가 나머지
+export const partsOf = (entry) => [entry.notes, ...(entry.more ?? [])];
+
 export function cleanSong(data) {
-  const ok = data && typeof data.title === "string" && Array.isArray(data.notes) && data.notes.length &&
-    data.notes.every((n) => (n.midi === null || (Number.isInteger(n.midi) && n.midi >= 0 && n.midi <= 127)) && n.beats > 0 && n.beats <= 64);
+  const more = data?.more ?? [];
+  const ok = data && typeof data.title === "string" && validNotes(data.notes) &&
+    Array.isArray(more) && more.length < 8 && more.every(validNotes);
   if (!ok) return null;
   return {
     id: typeof data.id === "string" ? data.id : `my-${Date.now()}`,
     title: data.title.slice(0, 80),
     tempo: Math.min(200, Math.max(40, Number(data.tempo) || 90)),
     beatsPerBar: Number(data.beatsPerBar) || 4,
-    notes: data.notes.map((n) => ({ midi: n.midi, beats: Number(n.beats), bar: Number(n.bar) || 0, ...(n.flat ? { flat: true } : {}) })),
+    notes: copyNotes(data.notes),
+    ...(more.length ? { more: more.map(copyNotes) } : {}),
   };
 }
 
