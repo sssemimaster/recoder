@@ -52,6 +52,7 @@ export function cleanSong(data) {
     title: data.title.slice(0, 80),
     tempo: Math.min(200, Math.max(40, Number(data.tempo) || 90)),
     beatsPerBar: Number(data.beatsPerBar) || 4,
+    ...(["2/4", "3/4", "4/4", "6/8"].includes(data.time) ? { time: data.time } : {}),
     notes: copyNotes(data.notes),
     ...(more.length ? { more: more.map(copyNotes) } : {}),
   };

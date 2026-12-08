@@ -133,6 +133,14 @@ async function recognize(image, where, report) {
   throw new Error(`${where} 인식에 실패했습니다 (${result.error}).`);
 }
 
+// 보고 베껴 쓸 원본(PDF·그림)을 쪽 그림으로
+export async function pageImages(file) {
+  if (!file.name.toLowerCase().endsWith(".pdf")) return [file];
+  const images = [];
+  for await (const { image } of pdfPages(file)) images.push(image);
+  return images;
+}
+
 export async function readScore(file, report) {
   const name = file.name.toLowerCase();
   const asIs = (doc) => ({ documents: [doc], skipped: [], images: [], repaired: 0 });

@@ -134,6 +134,33 @@ footer { margin-top: 40px; font-size: 0.85rem; color: var(--quiet); }
 #stage.focus.playing.idle { cursor: none; }
 #stage.focus.playing.idle .transport:not(:has(:focus-visible)) { opacity: 0; pointer-events: none; }
 
+/* 악보 만들기·고치기 */
+#new-score { margin-top: 16px; font-family: var(--display); font-size: 1.3rem; padding: 12px 22px; background: var(--action); border-color: var(--action); color: var(--white); }
+#composer { height: 100dvh; display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; }
+#composer .bar input, #composer .bar select { font: inherit; color: var(--ink); border: 1px solid var(--line); border-radius: 12px; padding: 7px 10px; background: var(--white); }
+#c-title { margin-right: auto; font-family: var(--display) !important; font-size: 1.3rem !important; min-width: 8em; flex: 0 1 16em; }
+#c-tempo { width: 5.5em; }
+.primary { background: var(--action); border-color: var(--action); color: var(--white); }
+.palette { display: grid; gap: 6px; background: var(--white); border-radius: 18px; padding: 10px 14px; }
+.palette .group h3 { width: 3.5em; }
+.palette button { padding: 6px 12px; min-width: 42px; }
+button:disabled { opacity: 0.4; cursor: default; }
+#c-hint { font-size: 0.95rem; color: var(--quiet); }
+.desk { flex: 1; min-height: 0; display: flex; gap: 10px; }
+#c-sheet { flex: 1; min-width: 0; overflow: auto; background: var(--white); border-radius: 18px; padding: 8px 12px; cursor: crosshair; user-select: none; }
+#c-sheet svg { display: block; margin-bottom: 10px; }
+#c-sheet text { font-family: var(--display); }
+#c-sheet text[font-family] { font-family: "Noto Music"; }
+#c-sheet .halo { fill: transparent; }
+#c-sheet .sel .halo { fill: var(--tint); stroke: var(--action); stroke-width: 1.5; }
+#c-sheet .playing .halo { fill: var(--sun); }
+#c-source { flex: 0 1 42%; min-width: 0; display: flex; flex-direction: column; gap: 8px; background: var(--white); border-radius: 18px; padding: 10px; }
+#c-pages { flex: 1; min-height: 0; overflow: auto; color: var(--quiet); }
+#c-pages img { display: block; width: calc(100% * var(--zoom, 1)); margin-bottom: 8px; }
+.file { border: 1px solid var(--line); border-radius: 14px; padding: 8px 14px; cursor: pointer; }
+.file input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.file:focus-within { outline: 3px solid var(--action); }
+
 dialog { width: min(1000px, 94vw); max-height: 92dvh; border: 0; border-radius: 24px; padding: 18px; color: var(--ink); background: var(--paper); }
 dialog::backdrop { background: rgb(53 64 92 / 0.5); }
 #chart-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; margin-top: 12px; }
@@ -142,6 +169,16 @@ dialog::backdrop { background: rgb(53 64 92 / 0.5); }
 #score-pages img { width: 100%; background: var(--white); margin-top: 12px; }
 
 #sheet { display: none; }
+
+@media (max-width: 900px), (max-height: 600px) {
+  #composer { height: auto; min-height: 100dvh; }
+  .desk { flex-direction: column; flex: none; }
+  #c-source { flex: none; height: 45dvh; }
+  #c-sheet { flex: none; height: 70dvh; }
+  .palette .group { flex-wrap: nowrap; overflow-x: auto; padding: 3px; }
+  .palette .group h3 { display: none; }
+  .palette button { flex: none; }
+}
 
 @media (max-width: 720px), (max-height: 600px) {
   #stage { height: auto; min-height: 100dvh; }
@@ -157,7 +194,7 @@ dialog::backdrop { background: rgb(53 64 92 / 0.5); }
 }
 
 @media print {
-  #home, #stage, dialog { display: none !important; }
+  #home, #stage, #composer, dialog { display: none !important; }
   body { background: var(--white); }
   #sheet { display: block; }
   #sheet h1 { font-size: 22pt; }

@@ -4,7 +4,10 @@ import "./style.css";
 import { buildQueue, createPlayer, playOne, soundingAt, startsOf } from "./engine.js";
 import { describe, fingering, recorderSvg } from "./fingering.js";
 import { convert } from "./musicxml.js";
+import { createComposer } from "./composer.js";
+import { emptySong } from "./model.js";
 import { REST_COLOR, spell, staffSvg } from "./notes.js";
+import { loadPages, removePages, savePages } from "./pages.js";
 import { readScore } from "./score.js";
 import { BUILT_IN, cleanSong, partsOf, removeSong, saveSong, savedSongs } from "./songs.js";
 
@@ -38,7 +41,6 @@ const state = {
   paused: false,
   section: null, // { from, to }
   choosing: null, // 구간을 고르는 중이면 [시작]
-  editing: false,
   echo: false,
   loop: false,
   hideNames: false,
@@ -176,7 +178,7 @@ function drawRibbon() {
   const missing = notes.filter((n) => n.midi !== null && !fingering(n.midi, prefs.system, prefs.instrument)).length;
   let warning = "";
   if (state.choosing) warning = state.choosing.length ? "이제 구간의 끝 음을 누르세요." : "구간의 시작 음을 누르세요.";
-  else if (missing) warning = `리코더로 낼 수 없는 음이 ${missing}개 있어요. 선생님 도구의 '음 고치기'에서 옥타브를 옮겨 보세요.`;
+  else if (missing) warning = `리코더로 낼 수 없는 음이 ${missing}개 있어요. '악보 고치기'에서 옥타브를 옮겨 보세요.`;
   else if (state.repaired) warning = `악보에 깨진 기호(□)가 ${state.repaired}개 있어 높은음자리표와 4분쉼표로 바꿔 읽었어요. 수업 전에 한 번 들어 보세요.`;
   $("warning").hidden = !warning;
   $("warning").textContent = warning;
@@ -247,8 +249,6 @@ function sync() {
     b.setAttribute("aria-pressed", Boolean(key in prefs ? prefs[key] : state[key]));
   }
   $("section").setAttribute("aria-pressed", Boolean(state.section || state.choosing));
-  $("edit").setAttribute("aria-pressed", state.editing);
-  $("editor").hidden = !state.editing;
   $("instrument").value = prefs.instrument;
   $("bpm").textContent = $("tempo").value;
   for (const b of all("[data-speed]")) b.setAttribute("aria-pressed", state.song && Math.round(state.song.tempo * Number(b.dataset.speed)) === Number($("tempo").value));
@@ -278,7 +278,7 @@ function drawParts() {
 
 function openSong(song, images = [], repaired = 0) {
   player.stop();
-  Object.assign(state, { song: structuredClone(song), images, repaired, section: null, choosing: null, editing: false, view: "all", current: 0 });
+  Object.assign(state, { song: structuredClone(song), images, repaired, section: null, choosing: null, view: "all", current: 0 });
   $("home").hidden = true;
   $("stage").hidden = false;
   $("title").textContent = song.title;
@@ -290,41 +290,35 @@ function openSong(song, images = [], repaired = 0) {
   drawRibbon();
   reset(0);
   scrollTo(0, 0);
+  // 저장해 둔 원본이 있으면 불러온다
+  if (!images.length) {
+    const opened = state.song;
+    loadPages(song.id).then((stored) => {
+      if (state.song !== opened || !stored.length) return;
+      state.images = stored;
+      $("score-open").hidden = false;
+    });
+  }
 }
 
-function editSong(action) {
-  const { song } = state;
-  const notes = leadNotes();
-  const note = notes[state.current];
-  reset(state.current);
-  if (action.startsWith("octave")) {
-    const delta = action === "octave-up" ? 12 : -12;
-    for (const n of partsOf(song).flat()) if (n.midi !== null) n.midi = Math.min(127, Math.max(0, n.midi + delta));
-  } else if (action === "delete") {
-    if (notes.length === 1) return;
-    const [removed] = notes.splice(state.current, 1);
-    // 여러 성부는 박이 어긋나지 않게 지운 길이를 이웃 음에 더한다
-    if (multi()) notes[Math.max(0, state.current - 1)].beats += removed.beats;
-    state.current = Math.min(state.current, notes.length - 1);
-    state.section = null;
-  } else if (action === "rest") {
-    note.midi = null;
-    delete note.flat;
-  } else {
-    const delta = action === "up" ? 1 : -1;
-    note.midi = note.midi === null ? 71 : Math.min(127, Math.max(0, note.midi + delta));
-    if (delta < 0) note.flat = true;
-    else delete note.flat;
-  }
-  // 연습곡을 고치면 우리 반 악보에 사본으로 남긴다
-  if (BUILT_IN.some((s) => s.id === song.id)) {
-    song.id = `my-${Date.now()}`;
-    song.title = `${song.title} (고친 것)`;
-    $("title").textContent = song.title;
-  }
-  saveSong(song);
-  drawRibbon();
-  show(state.current);
+function showHome() {
+  $("stage").hidden = $("composer").hidden = true;
+  $("home").hidden = false;
+  drawHome();
+}
+
+const composer = createComposer({
+  octave,
+  onHome: showHome,
+  onDone: (song, images) => {
+    $("composer").hidden = true;
+    openSong(song, images);
+  },
+});
+
+function openComposer(song, images) {
+  $("home").hidden = $("stage").hidden = true;
+  composer.open(song, images);
 }
 
 /* ---------- 첫 화면 ---------- */
@@ -343,6 +337,7 @@ function songItem(song, removable) {
     remove.onclick = () => {
       if (!confirm(`'${song.title}' 악보를 지울까요?`)) return;
       removeSong(song.id);
+      removePages(song.id);
       drawHome();
     };
     item.append(remove);
@@ -383,6 +378,7 @@ async function openFile(file) {
       song = cleanSong({ id: `my-${Date.now()}`, title, ...convert(result.documents) });
     }
     const kept = saveSong(song);
+    if (images.length) savePages(song.id, images);
     drawHome();
     const note = skipped.length ? ` 악보가 없어 건너뛴 쪽: ${skipped.join(", ")}.` : "";
     report(`'${song.title}'을(를) ${kept ? "우리 반 악보에 저장했어요" : "열었어요(이 브라우저에는 저장할 수 없어요)"}.${note}`);
@@ -465,9 +461,7 @@ $("back").onclick = () => {
   reset();
   $("settings").hidden = true;
   $("settings-open").setAttribute("aria-expanded", false);
-  $("stage").hidden = true;
-  $("home").hidden = false;
-  drawHome();
+  showHome();
 };
 $("tempo").oninput = sync;
 for (const b of all("[data-speed]")) {
@@ -516,13 +510,12 @@ $("instrument").onchange = () => {
   drawRibbon();
   show(state.current);
 };
-$("edit").onclick = () => {
-  reset(state.current);
-  state.editing = !state.editing;
-  sync();
-};
-for (const b of all("[data-edit]")) b.onclick = () => editSong(b.dataset.edit);
 $("chart-open").onclick = openChart;
+$("compose-open").onclick = () => {
+  reset(state.current);
+  openComposer(state.song, state.images);
+};
+$("new-score").onclick = () => openComposer(emptySong(), []);
 $("score-open").onclick = openScore;
 $("print").onclick = printSheet;
 $("export").onclick = exportSong;

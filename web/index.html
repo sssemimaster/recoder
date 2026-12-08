@@ -23,6 +23,7 @@
   <section aria-labelledby="mine-title">
     <h2 id="mine-title">우리 반 악보</h2>
     <ul id="saved" class="songs"></ul>
+    <button id="new-score">새 악보 만들기</button>
     <label id="drop">
       <strong>악보 올리기</strong>
       <span>PDF를 끌어 놓거나 눌러서 고르세요. 그림, MusicXML, 내보낸 곡 파일도 돼요.</span>
@@ -42,6 +43,7 @@
     <button id="back">곡 목록</button>
     <h2 id="title"></h2>
     <div id="parts" class="segment" role="group" aria-label="성부" hidden></div>
+    <button id="compose-open">악보 고치기</button>
     <button id="fullscreen">전체 화면</button>
   </header>
 
@@ -109,22 +111,81 @@
       </div>
       <div class="group" role="group" aria-label="선생님 도구">
         <h3>선생님 도구</h3>
-        <button id="edit">음 고치기</button>
         <button id="score-open" hidden>올린 악보 보기</button>
         <button id="print">운지 학습지 인쇄</button>
         <button id="export">곡 파일로 내보내기</button>
       </div>
-      <div id="editor" class="group" hidden>
-        <span>고칠 음을 위에서 고른 뒤</span>
-        <button data-edit="up">반음 올리기</button>
-        <button data-edit="down">반음 내리기</button>
-        <button data-edit="rest">쉼표로 바꾸기</button>
-        <button data-edit="delete">지우기</button>
-        <button data-edit="octave-up">곡 전체 한 옥타브 올리기</button>
-        <button data-edit="octave-down">곡 전체 한 옥타브 내리기</button>
-      </div>
     </div>
   </section>
+</main>
+
+<main id="composer" hidden>
+  <header class="bar">
+    <button id="c-home">곡 목록</button>
+    <input id="c-title" aria-label="곡 제목" maxlength="80">
+    <label>박자 <select id="c-time"><option>2/4</option><option>3/4</option><option>4/4</option><option>6/8</option></select></label>
+    <label>빠르기 <input id="c-tempo" type="number" min="40" max="200" step="5"></label>
+    <button id="c-original" aria-pressed="false">원본 보기</button>
+    <button id="c-play">▶ 들어 보기</button>
+    <button id="c-play-here">▶ 고른 마디부터</button>
+    <button id="c-done" class="primary">연주 화면으로</button>
+  </header>
+
+  <div class="palette">
+    <div class="group" role="group" aria-label="음표 길이">
+      <h3>길이</h3>
+      <button data-length="4">온</button>
+      <button data-length="3">점2분</button>
+      <button data-length="2">2분</button>
+      <button data-length="1.5">점4분</button>
+      <button data-length="1">4분</button>
+      <button data-length="0.75">점8분</button>
+      <button data-length="0.5">8분</button>
+      <button data-length="0.25">16분</button>
+    </div>
+    <div class="group" role="group" aria-label="음 높이">
+      <h3>음</h3>
+      <button data-step="0">도</button>
+      <button data-step="1">레</button>
+      <button data-step="2">미</button>
+      <button data-step="3">파</button>
+      <button data-step="4">솔</button>
+      <button data-step="5">라</button>
+      <button data-step="6">시</button>
+      <button id="c-high">높은음</button>
+      <button id="c-up" aria-label="한 칸 올리기">▲</button>
+      <button id="c-down" aria-label="한 칸 내리기">▼</button>
+      <button data-alter="1" aria-label="올림표">♯</button>
+      <button data-alter="-1" aria-label="내림표">♭</button>
+      <button id="c-rest">쉼표</button>
+    </div>
+    <div class="group" role="group" aria-label="고치기">
+      <h3>고치기</h3>
+      <button id="c-delete">지우기</button>
+      <button id="c-tie">붙임줄</button>
+      <button id="c-undo">되돌리기</button>
+      <button id="c-redo">다시 하기</button>
+      <button id="c-bar-add">마디 넣기</button>
+      <button id="c-bar-remove">마디 빼기</button>
+      <button id="c-part-add">성부 더하기</button>
+      <button id="c-part-remove">성부 빼기</button>
+      <button id="c-octave-up">전체 옥타브 올리기</button>
+      <button id="c-octave-down">전체 옥타브 내리기</button>
+    </div>
+  </div>
+  <p id="c-hint" role="status"></p>
+
+  <div class="desk">
+    <aside id="c-source" hidden>
+      <div class="group">
+        <label class="file">악보 사진·PDF 열기<input id="c-file" type="file" accept=".pdf,.png,.jpg,.jpeg"></label>
+        <button id="c-zoom-out">작게</button>
+        <button id="c-zoom-in">크게</button>
+      </div>
+      <div id="c-pages"></div>
+    </aside>
+    <div id="c-sheet" aria-label="악보"></div>
+  </div>
 </main>
 
 <dialog id="chart">
