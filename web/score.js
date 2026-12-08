@@ -3,7 +3,8 @@ import { createRecognizer } from "homr-web";
 import { unzipSync, strFromU8 } from "fflate";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import pdfWorker from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
-import { partBands } from "./staves.js";
+import { findStaves, partBands } from "./staves.js";
+import { findBoxes } from "./tofu.js";
 
 pdfjs.GlobalWorkerOptions.workerSrc = pdfWorker;
 
@@ -44,8 +45,41 @@ function readMxl(bytes) {
 
 const toBlob = (canvas) => new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
 
-// 여러 성부 쪽이면 성부별 그림 목록을, 아니면 원래 그림 하나를 돌려준다
-async function splitParts(image) {
+// 깨진 네모를 지우고 그 자리에 기호를 다시 그린다. 크기는 오선 간격에 맞춘다.
+const GLYPHS = {
+  clef: { text: "\u{1D11E}", top: -1.4, bottom: 5.6 },
+  rest: { text: "\u{1D13D}", top: 0.5, bottom: 3.5 },
+};
+
+async function repair(context, boxes) {
+  await document.fonts.load('100px "Noto Music"', GLYPHS.clef.text + GLYPHS.rest.text);
+  for (const { kind, x0, x1, y0, y1, staff } of boxes) {
+    const { top, space } = staff;
+    const margin = Math.ceil(0.12 * space);
+    context.fillStyle = "white";
+    context.fillRect(x0 - margin, y0 - margin, x1 - x0 + 2 * margin + 1, y1 - y0 + 2 * margin + 1);
+    // 함께 지워진 오선은 네모 왼쪽의 한 칸을 늘여 되살린다
+    for (let k = 0; k < 5; k++) {
+      const y = Math.round(top + k * space - 0.2 * space);
+      const tall = Math.round(0.4 * space);
+      context.drawImage(context.canvas, x0 - margin - 2, y, 1, tall, x0 - margin - 1, y, x1 - x0 + 2 * margin + 3, tall);
+    }
+    const glyph = GLYPHS[kind];
+    context.save();
+    context.font = '100px "Noto Music"';
+    context.fillStyle = "black";
+    const size = context.measureText(glyph.text);
+    const scale = ((glyph.bottom - glyph.top) * space) / (size.actualBoundingBoxAscent + size.actualBoundingBoxDescent);
+    const middle = (size.actualBoundingBoxRight - size.actualBoundingBoxLeft) / 2;
+    context.translate((x0 + x1) / 2 - middle * scale, top + glyph.top * space + size.actualBoundingBoxAscent * scale);
+    context.scale(scale, scale);
+    context.fillText(glyph.text, 0, 0);
+    context.restore();
+  }
+}
+
+// 깨진 기호를 고치고, 여러 성부 쪽이면 성부별 그림으로 나눈다
+async function prepare(image) {
   const bitmap = await createImageBitmap(image);
   const { width, height } = bitmap;
   const source = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true });
@@ -55,10 +89,14 @@ async function splitParts(image) {
   bitmap.close();
   const { data } = source.getImageData(0, 0, width, height);
   const dark = (x, y) => x < width && data[(y * width + x) * 4] + data[(y * width + x) * 4 + 1] + data[(y * width + x) * 4 + 2] < 480;
-  const parts = partBands({ width, height, dark });
-  if (!parts) return [image];
+  const pixels = { width, height, dark };
+  const boxes = findBoxes(pixels, findStaves(pixels));
+  const parts = partBands(pixels);
+  if (boxes.length) await repair(source, boxes);
+  const repaired = boxes.length;
+  if (!parts) return { parts: [repaired ? await source.canvas.convertToBlob({ type: "image/png" }) : image], repaired };
 
-  return Promise.all(parts.map((bands) => {
+  const split = await Promise.all(parts.map((bands) => {
     const gap = Math.round(3 * bands[0].space);
     const canvas = document.createElement("canvas");
     canvas.width = width;
@@ -78,6 +116,7 @@ async function splitParts(image) {
     }
     return toBlob(canvas);
   }));
+  return { parts: split, repaired };
 }
 
 let recognizer = null;
@@ -96,7 +135,7 @@ async function recognize(image, where, report) {
 
 export async function readScore(file, report) {
   const name = file.name.toLowerCase();
-  const asIs = (doc) => ({ documents: [doc], skipped: [], images: [] });
+  const asIs = (doc) => ({ documents: [doc], skipped: [], images: [], repaired: 0 });
   if (name.endsWith(".mxl")) return asIs(readMxl(new Uint8Array(await file.arrayBuffer())));
   if (name.endsWith(".musicxml") || name.endsWith(".xml")) return asIs(parseXml(await file.text()));
 
@@ -106,11 +145,14 @@ export async function readScore(file, report) {
   const documents = [];
   const skipped = [];
   const images = [];
+  let repaired = 0;
   for await (const { image, number, total } of pages) {
     images.push(image);
     const where = `${number}/${total}쪽`;
     report(`${where} 읽는 중이에요. 처음에는 몇 분 걸릴 수 있어요.`);
-    const parts = await splitParts(image);
+    const prepared = await prepare(image);
+    const { parts } = prepared;
+    repaired += prepared.repaired;
     const found = [];
     for (const [k, part] of parts.entries()) {
       recognizer ??= await createRecognizer({ baseUrl: asset("models/") });
@@ -122,5 +164,5 @@ export async function readScore(file, report) {
     else skipped.push(number);
   }
   if (!documents.length) throw new Error("악보(오선)를 찾지 못했습니다.");
-  return { documents, skipped, images };
+  return { documents, skipped, images, repaired };
 }

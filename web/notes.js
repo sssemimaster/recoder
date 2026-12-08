@@ -21,15 +21,15 @@ export function spell(note) {
 
 export function staffSvg(note) {
   let svg = `<svg viewBox="0 0 170 130" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">`;
-  for (let y = 45; y <= 85; y += 10) svg += `<path d="M6 ${y}H164" stroke="#17233f" stroke-width="1.5"/>`;
-  svg += `<text x="10" y="86" font-size="44" font-family="'Noto Music'" fill="#17233f">𝄞</text>`;
+  for (let y = 45; y <= 85; y += 10) svg += `<path d="M6 ${y}H164" stroke="#aab2c5" stroke-width="1.5"/>`;
+  svg += `<text x="10" y="86" font-size="44" font-family="'Noto Music'" fill="#58627c">𝄞</text>`;
   if (!note) return svg + "</svg>";
   if (note.midi === null) return svg + `<rect x="92" y="60" width="26" height="10" fill="${REST_COLOR}"/><text x="105" y="112" text-anchor="middle" font-size="15">쉼표</text></svg>`;
 
   const { diatonic, sign, color } = spell(note);
   const y = 85 - (diatonic - 30) * 5; // 30 = 첫째 줄의 미
-  for (let line = 95; line <= y; line += 10) svg += `<path d="M90 ${line}H122" stroke="#17233f" stroke-width="1.5"/>`;
-  for (let line = 35; line >= y; line -= 10) svg += `<path d="M90 ${line}H122" stroke="#17233f" stroke-width="1.5"/>`;
+  for (let line = 95; line <= y; line += 10) svg += `<path d="M90 ${line}H122" stroke="#aab2c5" stroke-width="1.5"/>`;
+  for (let line = 35; line >= y; line -= 10) svg += `<path d="M90 ${line}H122" stroke="#aab2c5" stroke-width="1.5"/>`;
   const hollow = note.beats >= 2;
   svg += `<ellipse cx="106" cy="${y}" rx="8.5" ry="6" transform="rotate(-18 106 ${y})" fill="${hollow ? "none" : color}" stroke="${color}" stroke-width="3"/>`;
   if (note.beats < 4) {
