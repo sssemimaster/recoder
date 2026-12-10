@@ -131,7 +131,8 @@ export function accompaniment(song, { style = "auto" } = {}) {
   if (!chords.length) return [];
   const spans = barSpans(song.notes).filter((bar, k) => !(k === 0 && bar.to - bar.from < cap - EPS));
   const events = [];
-  const add = (type, beat, beats, midis, velocity) => events.push({ kind: type, beat, beats, midis, velocity });
+  let dyn = 1; // 네 마디 한 구절 안에서 점점 커졌다가 다시 작아지는 세기
+  const add = (type, beat, beats, midis, velocity) => events.push({ kind: type, beat, beats, midis, velocity: Math.min(1, velocity * dyn) });
 
   let c = 0;
   let previous = null;
@@ -149,6 +150,10 @@ export function accompaniment(song, { style = "auto" } = {}) {
     const last = k === spans.length - 1;
     const steps = Math.round((bar.to - bar.from) / GRID);
     const chord = chordAt(bar.from);
+    dyn = 0.9 + 0.1 * ((k % 4) / 3) + (k % 4 === 3 ? 0.04 : 0);
+    const nextChord = spans[k + 1] ? chords.findLast((x) => x.from <= spans[k + 1].from + EPS) : null; // 현재 칸 찾기에 영향이 없게 따로 찾는다
+    const phraseEnd = (k + 1) % 4 === 0 && k + 2 < spans.length; // 구절 끝에는 필인(꾸밈 연주)을 넣는다
+    if (k > 0 && k % 4 === 0 && kind !== "ballad") add("crash", bar.from, 2, [], 0.5);
     if (last) {
       // 마지막 마디: 화음을 길게 울리며 끝낸다
       const { notes } = shapeOf(chord);
@@ -157,6 +162,8 @@ export function accompaniment(song, { style = "auto" } = {}) {
       add("bass", bar.from, 4, [bassOf(chord.root) + 12], 0.5);
       add("pad", bar.from, bar.to - bar.from + 1.5, notes.slice(0, 3), 1);
       add("kick", bar.from, 0.5, [], 0.7);
+      add("crash", bar.from, 2, [], 0.9);
+      add("piano", bar.from, 4, notes.slice(0, 2).map((m) => m - 12).filter((m) => m >= 38), 0.6);
       continue;
     }
     for (let e = 0; e < steps; e++) {
@@ -171,18 +178,24 @@ export function accompaniment(song, { style = "auto" } = {}) {
       if (fresh && kind !== "march") add("pad", beat, now.to - now.from + 0.05, notes.slice(0, 3), kind === "pop" ? 0.7 : 1);
 
       if (kind === "pop") {
-        if (b === 0) add("bass", beat, 1.8, [bassOf(root)], feel(beat, true));
+        if (b === 0) {
+          add("bass", beat, 1.8, [bassOf(root)], feel(beat, true));
+          add("bass", beat, 1.8, [bassOf(root) + 12], 0.35); // 옥타브 겹침으로 묵직하게
+        }
         if (b === 2) add("bass", beat, 1.8, [fifthOf(root)], feel(beat, false));
         if (b === 1 || b === 3) add("piano", beat, 0.6, notes, feel(beat, true));
         if (e === 3 || e === 7) add("piano", beat, 0.3, notes.slice(1), 0.35);
         if (e === 0 || e === 4) add("kick", beat, 0.2, [], feel(beat, true));
         if (e === 2 || e === 6) add("snare", beat, 0.2, [], 0.5);
         add("hat", beat, 0.1, [], onBeat ? 0.55 : 0.35);
+        // 다음 화음으로 넘어가는 연결음(반 음 아래에서 걸어 올라간다)
+        if (e === steps - 1 && nextChord && nextChord.root !== root) add("bass", beat, 0.45, [bassOf(nextChord.root) - 1 < 36 ? bassOf(nextChord.root) + 11 : bassOf(nextChord.root) - 1], 0.6);
       } else if (kind === "march") {
         if (onBeat) add("bass", beat, 0.8, [b % 2 === 0 ? bassOf(root) : fifthOf(root)], feel(beat, b === 0));
         else add("piano", beat, 0.4, notes, feel(beat, true));
         if (onBeat && b % 2 === 0) add("kick", beat, 0.2, [], feel(beat, true));
         if (onBeat && b % 2 === 1) add("snare", beat, 0.2, [], 0.6);
+        if (e === steps - 1 && nextChord && nextChord.root !== root) add("bass", beat, 0.4, [bassOf(nextChord.root) - 1 < 36 ? bassOf(nextChord.root) + 11 : bassOf(nextChord.root) - 1], 0.55);
       } else if (kind === "waltz") {
         if (e === 0) add("bass", beat, 2.6, [bassOf(root)], feel(beat, true));
         if (e === 2 || e === 4) add("piano", beat, 0.7, notes, feel(beat, false));
@@ -197,6 +210,14 @@ export function accompaniment(song, { style = "auto" } = {}) {
         if (steps === 6 && e === 3) add("bass", beat, 1.4, [fifthOf(root)], 0.6);
         if (e === 0) add("kick", beat, 0.2, [], 0.45);
       }
+    }
+    if (phraseEnd && (kind === "pop" || kind === "march") && steps >= 4) {
+      // 구절 끝 필인: 마지막 한 박 반을 스네어 연타와 피아노 오르내림으로 채운다
+      const from = bar.to - 1.5;
+      for (let n = 0; n < 3; n++) add("snare", from + n * 0.5, 0.2, [], 0.45 + n * 0.12);
+      const { notes } = shapeOf(chordAt(bar.from));
+      const run = [...notes, notes[0] + 12, notes[1] + 12].slice(0, 5);
+      run.forEach((m, n) => add("piano", bar.to - 1.25 + n * 0.25, 0.3, [m], 0.5 + n * 0.06));
     }
   }
   return events.sort((a, b) => a.beat - b.beat);
