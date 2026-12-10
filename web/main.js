@@ -2,6 +2,7 @@ import "@fontsource/jua";
 import "@fontsource/noto-music";
 import "./style.css";
 import { accompaniment } from "./accompany.js";
+import { loadSamples, samplesReady } from "./band.js";
 import { buildQueue, createPlayer, playOne, soundingAt, startsOf } from "./engine.js";
 import { describe, fingering, recorderSvg } from "./fingering.js";
 import { convert } from "./musicxml.js";
@@ -22,14 +23,14 @@ const make = (tag, text, className) => {
 };
 
 const PREFS = "recorder-class.prefs";
-const prefs = { system: "german", instrument: "soprano", countIn: true, metronome: false, sound: true, backing: false, backingStyle: "auto", drums: true, backingVolume: 1 };
+const prefs = { system: "german", instrument: "soprano", countIn: true, metronome: false, sound: true, backing: false, backingStyle: "auto", drums: true, backingVolume: 1.4, melodyVolume: 1 };
 try {
   Object.assign(prefs, JSON.parse(localStorage.getItem(PREFS) ?? "{}"));
 } catch {}
 const remember = () => {
   try {
-    const { system, instrument, countIn, metronome, sound, backing, backingStyle, drums, backingVolume } = prefs;
-    localStorage.setItem(PREFS, JSON.stringify({ system, instrument, countIn, metronome, sound, backing, backingStyle, drums, backingVolume }));
+    const { system, instrument, countIn, metronome, sound, backing, backingStyle, drums, backingVolume, melodyVolume } = prefs;
+    localStorage.setItem(PREFS, JSON.stringify({ system, instrument, countIn, metronome, sound, backing, backingStyle, drums, backingVolume, melodyVolume }));
   } catch {}
 };
 
@@ -66,6 +67,7 @@ const player = createPlayer({
     backing: prefs.backing,
     drums: prefs.drums,
     backingVolume: prefs.backingVolume,
+    melodyVolume: prefs.melodyVolume,
     loop: state.loop,
     octave: octave(),
     playOthers: together() || state.withOthers,
@@ -219,7 +221,21 @@ function reset(i = state.section?.from ?? 0) {
   if (state.song) show(i);
 }
 
-function toggle() {
+let preparing = false;
+// 반주 악기 소리를 처음 켤 때 한 번 받아 둔다. 오래 걸리면 합성음으로 먼저 시작한다
+async function prepareBand() {
+  if (!prefs.backing || samplesReady() || preparing) return;
+  preparing = true;
+  const label = $("play").textContent;
+  $("play").textContent = "악기 준비 중…";
+  await Promise.race([loadSamples().catch(() => false), new Promise((done) => setTimeout(done, 6000))]);
+  preparing = false;
+  $("play").textContent = label;
+}
+
+async function toggle() {
+  if (preparing) return;
+  if (!player.playing && prefs.backing && !samplesReady()) await prepareBand();
   if (player.playing) {
     player.stop();
     state.paused = true;
@@ -250,6 +266,7 @@ function sync() {
   for (const b of all("[data-system]")) b.setAttribute("aria-pressed", b.dataset.system === prefs.system);
   for (const b of all("[data-backing]")) b.setAttribute("aria-pressed", b.dataset.backing === prefs.backingStyle);
   $("backing-volume").value = Math.round(prefs.backingVolume * 100);
+  $("melody-volume").value = Math.round(prefs.melodyVolume * 100);
   for (const b of all("[data-toggle]")) {
     const key = b.dataset.toggle;
     b.setAttribute("aria-pressed", Boolean(key in prefs ? prefs[key] : state[key]));
@@ -492,6 +509,7 @@ for (const b of all("[data-toggle]")) {
     target[key] = !target[key];
     remember();
     sync();
+    if (key === "backing" && prefs.backing) loadSamples().catch(() => {});
     // 재생 순서나 화면이 바뀌는 설정은 멈추고 다시 그린다
     if (key === "echo" || key === "hideNames") {
       reset(state.current);
@@ -506,6 +524,7 @@ for (const b of all("[data-backing]")) {
     prefs.backing = true;
     remember();
     sync();
+    loadSamples().catch(() => {});
     // 모양이 바뀐 반주는 처음부터 다시 들려준다
     if (player.playing) {
       reset(state.current);
@@ -515,6 +534,10 @@ for (const b of all("[data-backing]")) {
 }
 $("backing-volume").oninput = () => {
   prefs.backingVolume = Number($("backing-volume").value) / 100;
+  remember();
+};
+$("melody-volume").oninput = () => {
+  prefs.melodyVolume = Number($("melody-volume").value) / 100;
   remember();
 };
 $("section").onclick = () => {

@@ -92,6 +92,7 @@
         <button data-toggle="metronome">박자 소리</button>
         <button data-toggle="sound">리코더 소리</button>
         <button data-toggle="withOthers" id="with-others" hidden>다른 성부도 듣기</button>
+        <label class="tempo">리코더 크기 <input id="melody-volume" type="range" min="0" max="200" step="10"></label>
         <label class="tempo">빠르기 <input id="tempo" type="range" min="30" max="200"> <output id="bpm"></output></label>
       </div>
       <div class="group" role="group" aria-label="반주">
@@ -103,7 +104,7 @@
           <button data-backing="ballad">잔잔하게</button>
         </div>
         <button data-toggle="drums">드럼</button>
-        <label class="tempo">반주 크기 <input id="backing-volume" type="range" min="20" max="160" step="10"></label>
+        <label class="tempo">반주 크기 <input id="backing-volume" type="range" min="20" max="300" step="10"></label>
       </div>
       <div class="group" role="group" aria-label="연습">
         <h3>연습</h3>

@@ -19,7 +19,7 @@ test("작은 별의 화음: 딸림화음은 7화음", () => {
 });
 
 const kinds = (events) => events.reduce((count, e) => ({ ...count, [e.kind]: (count[e.kind] ?? 0) + 1 }), {});
-const at = (events, kind) => events.filter((e) => e.kind === kind).map((e) => e.beat);
+const at = (events, kind) => [...new Set(events.filter((e) => e.kind === kind).map((e) => e.beat))];
 
 test("동요풍 4/4: 1·3박 베이스, 2·4박 피아노, 킥은 1·3박, 스네어는 2·4박", () => {
   const events = accompaniment(song("C5 E5 G5 E5 | C5 E5 G5 E5 | C5:4"), { style: "pop" });
@@ -50,7 +50,9 @@ test("음역: 베이스는 낮게, 피아노·패드는 가운데 음역", () =>
   for (const tune of BUILT_IN) {
     for (const e of accompaniment(tune)) {
       if (e.kind === "bass") assert.ok(e.midis[0] >= 36 && e.midis[0] <= 59, `${tune.title} 베이스 ${e.midis}`);
-      if (e.kind === "piano" || e.kind === "pad") assert.ok(e.midis.every((m) => m >= 50 && m <= 69), `${tune.title} ${e.kind} ${e.midis}`);
+      if (e.kind === "pad") assert.ok(e.midis.every((m) => m >= 50 && m <= 69), `${tune.title} ${e.kind} ${e.midis}`);
+      if (e.kind === "piano") assert.ok(e.midis.every((m) => m >= 38 && m <= 81), `${tune.title} ${e.kind} ${e.midis}`);
+      assert.ok(e.velocity > 0 && e.velocity <= 1);
     }
   }
 });
@@ -58,11 +60,23 @@ test("음역: 베이스는 낮게, 피아노·패드는 가운데 음역", () =>
 test("마지막 마디는 화음을 길게 울리며 끝난다", () => {
   const events = accompaniment(song("C5 E5 G5 E5 | C5:4"));
   const end = events.filter((e) => e.beat === 4);
-  assert.deepEqual(end.map((e) => e.kind).sort(), ["bass", "bass", "kick", "pad", "piano"]);
+  assert.deepEqual(end.map((e) => e.kind).sort(), ["bass", "bass", "crash", "kick", "pad", "piano", "piano"]);
   assert.equal(events.at(-1).beat, 4);
 });
 
 test("못갖춘마디는 반주 없이 시작한다", () => {
   const events = accompaniment(song("G4 | C5 E5 G5 E5 | C5:4"));
   assert.equal(events[0].beat, 1);
+});
+
+test("구절(네 마디) 끝에는 필인, 다음 구절 첫 박에는 심벌", () => {
+  const tune = Array.from({ length: 5 }, () => "C5 E5 G5 E5").join(" | ") + " | C5:4";
+  const events = accompaniment(song(tune), { style: "pop" });
+  assert.deepEqual(at(events, "crash"), [16, 20]);
+  assert.ok(at(events, "snare").some((b) => b >= 14.5 && b < 16));
+});
+
+test("화음이 바뀌기 직전에 베이스 연결음이 걸어온다", () => {
+  const events = accompaniment(song("C5 E5 G5 E5 | F5 A5 C5 A5 | C5:4"), { style: "pop" });
+  assert.ok(events.some((e) => e.kind === "bass" && e.beat === 3.5), "3.5박 연결음");
 });

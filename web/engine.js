@@ -1,6 +1,20 @@
 // 소리와 박자. 화면은 건드리지 않고 콜백으로만 알린다.
 import { createBand } from "./band.js";
 
+// 리코더·박자 소리·반주를 한데 모아 소리가 커져도 깨지지 않게 막는 마지막 관문
+export function createMaster(ctx) {
+  const limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.value = -4;
+  limiter.knee.value = 3;
+  limiter.ratio.value = 20;
+  limiter.attack.value = 0.002;
+  limiter.release.value = 0.12;
+  limiter.connect(ctx.destination);
+  const melody = ctx.createGain();
+  melody.connect(limiter);
+  return { input: limiter, melody };
+}
+
 // 재생 순서를 만든다. 따라 부르기는 두 마디를 들려준 뒤 같은 두 마디를 소리 없이 반복한다.
 export function buildQueue(notes, { from = 0, to = notes.length - 1, echo = false } = {}) {
   const range = [];
@@ -42,7 +56,7 @@ export const soundingAt = (notes, beat) => within(notes, beat, beat + 1e-3, true
 let preview = null;
 
 // 리코더와 비슷한 음색: 약한 배음 + 부드러운 시작 + 옅은 떨림
-export function tone(ctx, midi, start, length, volume = 0.25) {
+export function tone(ctx, midi, start, length, volume = 0.25, out = ctx.destination) {
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
   const lfo = ctx.createOscillator();
@@ -57,20 +71,20 @@ export function tone(ctx, midi, start, length, volume = 0.25) {
   gain.gain.linearRampToValueAtTime(volume, start + 0.03);
   gain.gain.setValueAtTime(volume, Math.max(start + 0.03, end - 0.04));
   gain.gain.linearRampToValueAtTime(0, end);
-  osc.connect(gain).connect(ctx.destination);
+  osc.connect(gain).connect(out);
   for (const o of [osc, lfo]) {
     o.start(start);
     o.stop(end);
   }
 }
 
-function click(ctx, time, accent) {
+function click(ctx, time, accent, out = ctx.destination) {
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
   osc.frequency.value = accent ? 1500 : 1000;
   gain.gain.setValueAtTime(0.18, time);
   gain.gain.exponentialRampToValueAtTime(0.001, time + 0.05);
-  osc.connect(gain).connect(ctx.destination);
+  osc.connect(gain).connect(out);
   osc.start(time);
   osc.stop(time + 0.06);
 }
@@ -103,6 +117,7 @@ export function createPlayer({ settings, onNote, onOther, onCount, onEnd }) {
     preview?.close();
     preview = null;
     ctx = new AudioContext();
+    const master = createMaster(ctx);
     // 수업 중 화면이 꺼지지 않게 한다
     navigator.wakeLock?.request("screen").then((lock) => (ctx ? (wake = lock) : lock.release())).catch(() => {});
 
@@ -115,7 +130,7 @@ export function createPlayer({ settings, onNote, onOther, onCount, onEnd }) {
     if (first.countIn) {
       const total = Math.min(6, Math.max(2, Math.round(beatsPerBar)));
       for (let n = 0; n < total; n++) {
-        click(ctx, time, n === 0);
+        click(ctx, time, n === 0, master.input);
         later(time, () => onCount(n + 1));
         time += 60 / first.bpm;
       }
@@ -131,13 +146,14 @@ export function createPlayer({ settings, onNote, onOther, onCount, onEnd }) {
         const item = queue[position];
         const note = notes[item.i];
         const spb = 60 / options.bpm;
+        master.melody.gain.value = options.melodyVolume ?? 1;
         if (notes[item.i - 1]?.bar !== note.bar) beat = 0;
         if (options.metronome) {
-          for (let k = Math.ceil(beat - 1e-6); k < beat + note.beats - 1e-6; k++) click(ctx, time + (k - beat) * spb, k === 0);
+          for (let k = Math.ceil(beat - 1e-6); k < beat + note.beats - 1e-6; k++) click(ctx, time + (k - beat) * spb, k === 0, master.input);
         }
         const audible = options.sound && !item.mine;
         const volume = options.playOthers && others.length ? 0.18 : 0.25;
-        if (note.midi !== null && audible) tone(ctx, note.midi + options.octave, time, note.beats * spb, volume);
+        if (note.midi !== null && audible) tone(ctx, note.midi + options.octave, time, note.beats * spb, volume, master.melody);
         const at = position;
         later(time, () => onNote(item.i, item.mine, at));
         const jumped = previous !== item.i - 1;
@@ -146,14 +162,14 @@ export function createPlayer({ settings, onNote, onOther, onCount, onEnd }) {
           for (const hit of within(other.notes, starts[item.i], starts[item.i] + note.beats, jumped)) {
             const { midi } = other.notes[hit.j];
             const when = time + hit.offset * spb;
-            if (midi !== null && audible && options.playOthers) tone(ctx, midi + options.octave, when, hit.beats * spb, volume);
+            if (midi !== null && audible && options.playOthers) tone(ctx, midi + options.octave, when, hit.beats * spb, volume, master.melody);
             // 첫 음과 같은 순간의 표시는 onNote 뒤에 실행된다
             later(when, () => onOther(other.part, hit.j));
           }
         }
         // 반주는 리코더 소리를 끄거나 내가 불 차례에도 들려준다
         if (options.backing) {
-          band ??= createBand(ctx);
+          band ??= createBand(ctx, master.input);
           band.setVolume(options.backingVolume ?? 1);
           for (const event of backing) {
             const offset = event.beat - starts[item.i];
