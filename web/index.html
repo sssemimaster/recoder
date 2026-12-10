@@ -75,6 +75,7 @@
       <button id="play">▶ 재생</button>
       <button id="next-note" aria-label="다음 음">▶</button>
       <button id="stop">처음으로</button>
+      <button data-toggle="backing" title="반주 켜기·끄기">반주</button>
       <button id="focus-exit">화면 작게</button>
     </div>
     <div class="segment speeds" role="group" aria-label="빠르기 고르기">
@@ -92,6 +93,17 @@
         <button data-toggle="sound">리코더 소리</button>
         <button data-toggle="withOthers" id="with-others" hidden>다른 성부도 듣기</button>
         <label class="tempo">빠르기 <input id="tempo" type="range" min="30" max="200"> <output id="bpm"></output></label>
+      </div>
+      <div class="group" role="group" aria-label="반주">
+        <h3>반주</h3>
+        <div class="segment" role="group" aria-label="반주 모양">
+          <button data-backing="auto">알아서</button>
+          <button data-backing="pop">동요풍</button>
+          <button data-backing="march">행진곡풍</button>
+          <button data-backing="ballad">잔잔하게</button>
+        </div>
+        <button data-toggle="drums">드럼</button>
+        <label class="tempo">반주 크기 <input id="backing-volume" type="range" min="20" max="160" step="10"></label>
       </div>
       <div class="group" role="group" aria-label="연습">
         <h3>연습</h3>

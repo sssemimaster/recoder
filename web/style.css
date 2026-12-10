@@ -190,6 +190,8 @@ dialog::backdrop { background: rgb(53 64 92 / 0.5); }
   .group h3 { width: 100%; }
   #stage.focus .board { height: auto; flex: 1; min-height: 520px; grid-auto-rows: minmax(0, 1fr); }
   #stage.focus .tip { display: none; }
+  #stage.focus .transport button { padding: 8px 10px; }
+  #stage.focus #play { min-width: 0; font-size: 1.3rem; }
   #mascot { display: none; }
 }
 

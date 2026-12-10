@@ -1,6 +1,7 @@
 import "@fontsource/jua";
 import "@fontsource/noto-music";
 import "./style.css";
+import { accompaniment } from "./accompany.js";
 import { buildQueue, createPlayer, playOne, soundingAt, startsOf } from "./engine.js";
 import { describe, fingering, recorderSvg } from "./fingering.js";
 import { convert } from "./musicxml.js";
@@ -21,14 +22,14 @@ const make = (tag, text, className) => {
 };
 
 const PREFS = "recorder-class.prefs";
-const prefs = { system: "german", instrument: "soprano", countIn: true, metronome: false, sound: true };
+const prefs = { system: "german", instrument: "soprano", countIn: true, metronome: false, sound: true, backing: false, backingStyle: "auto", drums: true, backingVolume: 1 };
 try {
   Object.assign(prefs, JSON.parse(localStorage.getItem(PREFS) ?? "{}"));
 } catch {}
 const remember = () => {
   try {
-    const { system, instrument, countIn, metronome, sound } = prefs;
-    localStorage.setItem(PREFS, JSON.stringify({ system, instrument, countIn, metronome, sound }));
+    const { system, instrument, countIn, metronome, sound, backing, backingStyle, drums, backingVolume } = prefs;
+    localStorage.setItem(PREFS, JSON.stringify({ system, instrument, countIn, metronome, sound, backing, backingStyle, drums, backingVolume }));
   } catch {}
 };
 
@@ -62,6 +63,9 @@ const player = createPlayer({
     countIn: prefs.countIn,
     metronome: prefs.metronome,
     sound: prefs.sound,
+    backing: prefs.backing,
+    drums: prefs.drums,
+    backingVolume: prefs.backingVolume,
     loop: state.loop,
     octave: octave(),
     playOthers: together() || state.withOthers,
@@ -234,7 +238,7 @@ function toggle() {
   state.queuePos = position;
   $("play").textContent = "⏸ 멈춤";
   $("stage").classList.add("playing");
-  player.start(notes, queue, position, beatsPerBar, multi() ? otherParts() : []);
+  player.start(notes, queue, position, beatsPerBar, multi() ? otherParts() : [], accompaniment(state.song, { style: prefs.backingStyle }));
 }
 
 function step(delta) {
@@ -244,6 +248,8 @@ function step(delta) {
 
 function sync() {
   for (const b of all("[data-system]")) b.setAttribute("aria-pressed", b.dataset.system === prefs.system);
+  for (const b of all("[data-backing]")) b.setAttribute("aria-pressed", b.dataset.backing === prefs.backingStyle);
+  $("backing-volume").value = Math.round(prefs.backingVolume * 100);
   for (const b of all("[data-toggle]")) {
     const key = b.dataset.toggle;
     b.setAttribute("aria-pressed", Boolean(key in prefs ? prefs[key] : state[key]));
@@ -494,6 +500,23 @@ for (const b of all("[data-toggle]")) {
     }
   };
 }
+for (const b of all("[data-backing]")) {
+  b.onclick = () => {
+    prefs.backingStyle = b.dataset.backing;
+    prefs.backing = true;
+    remember();
+    sync();
+    // 모양이 바뀐 반주는 처음부터 다시 들려준다
+    if (player.playing) {
+      reset(state.current);
+      toggle();
+    }
+  };
+}
+$("backing-volume").oninput = () => {
+  prefs.backingVolume = Number($("backing-volume").value) / 100;
+  remember();
+};
 $("section").onclick = () => {
   reset(state.current);
   if (state.section || state.choosing) {
