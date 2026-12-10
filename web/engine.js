@@ -1,4 +1,5 @@
 // 소리와 박자. 화면은 건드리지 않고 콜백으로만 알린다.
+import { createBand } from "./band.js";
 
 // 재생 순서를 만든다. 따라 부르기는 두 마디를 들려준 뒤 같은 두 마디를 소리 없이 반복한다.
 export function buildQueue(notes, { from = 0, to = notes.length - 1, echo = false } = {}) {
@@ -41,7 +42,7 @@ export const soundingAt = (notes, beat) => within(notes, beat, beat + 1e-3, true
 let preview = null;
 
 // 리코더와 비슷한 음색: 약한 배음 + 부드러운 시작 + 옅은 떨림
-function tone(ctx, midi, start, length, volume = 0.25) {
+export function tone(ctx, midi, start, length, volume = 0.25) {
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
   const lfo = ctx.createOscillator();
@@ -61,27 +62,6 @@ function tone(ctx, midi, start, length, volume = 0.25) {
     o.start(start);
     o.stop(end);
   }
-}
-
-// 피아노와 비슷한 음색: 바로 울리고 서서히 사라지며, 높은 배음이 먼저 줄어든다
-export function piano(ctx, midi, start, length, volume) {
-  const osc = ctx.createOscillator();
-  const filter = ctx.createBiquadFilter();
-  const gain = ctx.createGain();
-  const frequency = 440 * 2 ** ((midi - 69) / 12);
-  osc.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(7), new Float32Array([0, 1, 0.45, 0.25, 0.12, 0.07, 0.04])));
-  osc.frequency.value = frequency;
-  filter.type = "lowpass";
-  filter.frequency.setValueAtTime(Math.min(8000, frequency * 8), start);
-  filter.frequency.exponentialRampToValueAtTime(frequency * 2, start + 0.6);
-  const end = start + length + 0.15;
-  gain.gain.setValueAtTime(0, start);
-  gain.gain.linearRampToValueAtTime(volume, start + 0.008);
-  gain.gain.exponentialRampToValueAtTime(volume * 0.18, end - 0.1);
-  gain.gain.linearRampToValueAtTime(0, end);
-  osc.connect(filter).connect(gain).connect(ctx.destination);
-  osc.start(start);
-  osc.stop(end);
 }
 
 function click(ctx, time, accent) {
@@ -117,7 +97,7 @@ export function createPlayer({ settings, onNote, onOther, onCount, onEnd }) {
     wake = null;
   }
 
-  // others: 함께 가는 다른 성부 [{ part, notes }], backing: 반주 [{ beat, beats, midis, volume }]
+  // others: 함께 가는 다른 성부 [{ part, notes }], backing: 반주 [{ kind, beat, beats, midis, velocity }]
   function start(notes, queue, position, beatsPerBar, others = [], backing = []) {
     stop();
     preview?.close();
@@ -126,6 +106,7 @@ export function createPlayer({ settings, onNote, onOther, onCount, onEnd }) {
     // 수업 중 화면이 꺼지지 않게 한다
     navigator.wakeLock?.request("screen").then((lock) => (ctx ? (wake = lock) : lock.release())).catch(() => {});
 
+    let band = null;
     let time = ctx.currentTime + 0.1;
     let beat = 0;
     let previous = null; // 바로 앞에 예약한 음 번호
@@ -172,17 +153,21 @@ export function createPlayer({ settings, onNote, onOther, onCount, onEnd }) {
         }
         // 반주는 리코더 소리를 끄거나 내가 불 차례에도 들려준다
         if (options.backing) {
+          band ??= createBand(ctx);
+          band.setVolume(options.backingVolume ?? 1);
           for (const event of backing) {
             const offset = event.beat - starts[item.i];
             if (offset < -1e-6 || offset >= note.beats - 1e-6) continue;
-            for (const midi of event.midis) piano(ctx, midi, time + offset * spb, event.beats * spb, event.volume);
+            if (!options.drums && ["kick", "snare", "hat"].includes(event.kind)) continue;
+            band.play(event, time + offset * spb, spb);
           }
         }
         time += note.beats * spb;
         beat += note.beats;
         position++;
       }
-      if (position >= queue.length && !settings().loop && ctx.currentTime > time) {
+      // 반주의 마지막 화음이 울려 퍼질 시간을 남긴다
+      if (position >= queue.length && !settings().loop && ctx.currentTime > time + (settings().backing ? 2.2 : 0)) {
         stop();
         onEnd();
       }

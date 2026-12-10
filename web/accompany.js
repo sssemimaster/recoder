@@ -79,25 +79,125 @@ export function harmonize(song) {
       }
     }
     previous = chord;
-    return { ...segment, root: chord.root, shape: chord.shape, name: NAMES[chord.root] + (chord.shape[1] === 3 ? "m" : "") };
+    const dominant = chord.root === mod(tonic + 7) && chord.shape[1] === 4;
+    const shape = dominant ? [...chord.shape, 10] : chord.shape;
+    return { ...segment, root: chord.root, shape, name: NAMES[chord.root] + (chord.shape[1] === 3 ? "m" : "") + (dominant ? "7" : "") };
   });
 }
 
-// [{ beat, beats, midis, volume }] — 첫 박은 낮은 음(쿵), 나머지 박은 화음(짝)
-export function accompaniment(song) {
-  const compound = song.time === "6/8";
-  const pulse = compound ? 0.5 : 1;
+const GRID = 0.5; // 반주는 8분음표 칸으로 짠다
+const STYLES = ["auto", "pop", "march", "ballad"];
+
+// 마디의 박자에 맞는 반주 모양
+function pick(style, song) {
+  const cap = song.beatsPerBar;
+  if (song.time === "6/8") return "roll";
+  if (cap === 3) return style === "ballad" ? "roll" : "waltz";
+  if (cap === 2) return style === "ballad" ? "ballad2" : "march";
+  if (style === "auto") return "pop";
+  return style;
+}
+
+// 앞 화음과 가장 가깝게 이어지는 가운데 음역(50~69)의 화음 배치
+function voicing(root, shape, previous) {
+  let best = null, cost = Infinity;
+  const choices = shape.map((step) => [mod(root + step) + 48, mod(root + step) + 60].filter((m) => m >= 50 && m <= 69));
+  const walk = (k, picked) => {
+    if (k === choices.length) {
+      const sorted = [...picked].sort((a, b) => a - b);
+      const mean = sorted.reduce((sum, m) => sum + m, 0) / sorted.length;
+      const span = sorted.at(-1) - sorted[0];
+      const c = Math.abs(mean - (previous ? previous.mean : 60)) * 2 + Math.max(0, span - 12) * 3 + Math.abs(mean - 60) * 0.3;
+      if (c < cost) [best, cost] = [{ notes: sorted, mean }, c];
+      return;
+    }
+    for (const m of choices[k]) walk(k + 1, [...picked, m]);
+  };
+  walk(0, []);
+  return best;
+}
+
+const bassOf = (root) => 36 + root; // 36~47
+const fifthOf = (root) => (bassOf(root) + 7 <= 52 ? bassOf(root) + 7 : bassOf(root) - 5);
+
+// 칸마다 조금씩 다른 세기(기계 같지 않게)
+const feel = (beat, strong) => Math.min(1, Math.max(0.2, (strong ? 0.85 : 0.55) + 0.08 * Math.sin(beat * 12.9898)));
+
+// 반주를 [{ kind, beat, beats, midis, velocity }]로 만든다. kind: piano·bass·pad·kick·snare·hat
+export function accompaniment(song, { style = "auto" } = {}) {
+  const cap = song.beatsPerBar;
+  const kind = pick(STYLES.includes(style) ? style : "auto", song);
+  const chords = harmonize(song);
+  if (!chords.length) return [];
+  const spans = barSpans(song.notes).filter((bar, k) => !(k === 0 && bar.to - bar.from < cap - EPS));
   const events = [];
-  for (const { from, to, place, root, shape } of harmonize(song)) {
-    const low = 48 + root > 55 ? 36 + root : 48 + root;
-    const upper = shape.map((step) => 55 + mod(root + step - 55)).sort((a, b) => a - b);
-    for (let beat = from; beat < to - EPS; beat += pulse) {
-      const at = place + beat - from; // 마디 안에서의 위치
-      const strong = compound ? at % 1.5 < EPS : song.beatsPerBar === 4 ? at % 2 < EPS : at < EPS;
-      const beats = Math.min(pulse, to - beat);
-      if (!strong) events.push({ beat, beats, midis: upper, volume: 0.045 });
-      else events.push({ beat, beats, midis: [at < EPS || low + 7 > 55 ? low : low + 7], volume: 0.12 });
+  const add = (type, beat, beats, midis, velocity) => events.push({ kind: type, beat, beats, midis, velocity });
+
+  let c = 0;
+  let previous = null;
+  const chordAt = (beat) => {
+    while (c + 1 < chords.length && chords[c + 1].from <= beat + EPS) c++;
+    return chords[c];
+  };
+  const shapes = new Map();
+  const shapeOf = (chord) => {
+    if (!shapes.has(chord)) shapes.set(chord, (previous = voicing(chord.root, chord.shape, previous)));
+    return shapes.get(chord);
+  };
+
+  for (const [k, bar] of spans.entries()) {
+    const last = k === spans.length - 1;
+    const steps = Math.round((bar.to - bar.from) / GRID);
+    const chord = chordAt(bar.from);
+    if (last) {
+      // 마지막 마디: 화음을 길게 울리며 끝낸다
+      const { notes } = shapeOf(chord);
+      add("piano", bar.from, 4, notes, 0.9);
+      add("bass", bar.from, 4, [bassOf(chord.root)], 0.95);
+      add("bass", bar.from, 4, [bassOf(chord.root) + 12], 0.5);
+      add("pad", bar.from, bar.to - bar.from + 1.5, notes.slice(0, 3), 1);
+      add("kick", bar.from, 0.5, [], 0.7);
+      continue;
+    }
+    for (let e = 0; e < steps; e++) {
+      const beat = bar.from + e * GRID;
+      const now = chordAt(beat);
+      const { notes } = shapeOf(now);
+      const root = now.root;
+      const onBeat = e % 2 === 0;
+      const b = e / 2; // 마디 안의 몇 번째 박인지(8분 칸은 .5)
+      const fresh = beat - now.from < EPS; // 화음이 바뀌는 첫 칸
+      // 길게 끄는 현악기 소리는 화음마다 한 번
+      if (fresh && kind !== "march") add("pad", beat, now.to - now.from + 0.05, notes.slice(0, 3), kind === "pop" ? 0.7 : 1);
+
+      if (kind === "pop") {
+        if (b === 0) add("bass", beat, 1.8, [bassOf(root)], feel(beat, true));
+        if (b === 2) add("bass", beat, 1.8, [fifthOf(root)], feel(beat, false));
+        if (b === 1 || b === 3) add("piano", beat, 0.6, notes, feel(beat, true));
+        if (e === 3 || e === 7) add("piano", beat, 0.3, notes.slice(1), 0.35);
+        if (e === 0 || e === 4) add("kick", beat, 0.2, [], feel(beat, true));
+        if (e === 2 || e === 6) add("snare", beat, 0.2, [], 0.5);
+        add("hat", beat, 0.1, [], onBeat ? 0.55 : 0.35);
+      } else if (kind === "march") {
+        if (onBeat) add("bass", beat, 0.8, [b % 2 === 0 ? bassOf(root) : fifthOf(root)], feel(beat, b === 0));
+        else add("piano", beat, 0.4, notes, feel(beat, true));
+        if (onBeat && b % 2 === 0) add("kick", beat, 0.2, [], feel(beat, true));
+        if (onBeat && b % 2 === 1) add("snare", beat, 0.2, [], 0.6);
+      } else if (kind === "waltz") {
+        if (e === 0) add("bass", beat, 2.6, [bassOf(root)], feel(beat, true));
+        if (e === 2 || e === 4) add("piano", beat, 0.7, notes, feel(beat, false));
+        if (e === 0) add("kick", beat, 0.2, [], 0.7);
+        if (e === 2 || e === 4) add("hat", beat, 0.1, [], 0.4);
+      } else {
+        // 잔잔한 아르페지오: 낮은 음부터 올라갔다 내려온다
+        const row = steps === 6 ? [0, 1, 2, 1, 2, 1] : [0, 1, 2, 1, 0, 1, 2, 1];
+        const tone = notes[Math.min(row[e % row.length], notes.length - 1)];
+        add("piano", beat, 0.9, [tone], feel(beat, onBeat));
+        if (e === 0) add("bass", beat, cap - 0.3, [bassOf(root)], 0.9);
+        if (steps === 6 && e === 3) add("bass", beat, 1.4, [fifthOf(root)], 0.6);
+        if (e === 0) add("kick", beat, 0.2, [], 0.45);
+      }
     }
   }
-  return events;
+  return events.sort((a, b) => a.beat - b.beat);
 }
